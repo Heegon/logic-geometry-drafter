@@ -1,6 +1,7 @@
-/* 작도 규칙: 만들기 93항목(확정표 107항목에서 편집이나 우클릭이 대신하는 14항목을 뺀 것). 화면과 무관한 순수 계산만 담는다.
+/* 작도 규칙: 만들기 86항목(확정표 107항목에 3항목을 더하고, 편집·우클릭·한 단계 더 작도하기가 대신하는 24항목을 뺀 것). 화면과 무관한 순수 계산만 담는다.
    객체: {t:'P',x,y} 점 · {t:'L',x,y,dx,dy} 직선 · {t:'S',x1,y1,x2,y2} 선분 · {t:'C',x,y,r} 원 · {t:'T',s:[선분 셋]} 삼각형
-   보이는 구간: 직선의 r:[t0,t1](끝을 임의로 정한 선), 원의 arc:[시작각, 벌어진 각](호), 선분의 full:true(직선으로 늘려 보임)
+   보이는 구간: 직선의 r:[t0,t1](끝을 임의로 정한 선), 원의 arc:[시작각, 벌어진 각](호), 선분의 full:true(직선으로 늘려 보임), seg(늘린 선의 원래 구간)
+   양 끝이 보이는 선은 어떻게 만들었든 선분으로 다룬다(segOf).
    만남과 접함은 늘 구간을 무시한 직선과 원으로 계산하고, within()만 구간을 따진다.
    각 작도의 run()은 자리(slot)가 고정된 배열을 돌려준다. 만들 수 없는 자리는 null이고, 점을 끌어도 자리 번호는 그대로다. */
 const Geo = (() => {
@@ -177,7 +178,15 @@ const Geo = (() => {
   const ends2 = l => l.t === 'S' ? ends(l) : [P(l.x, l.y), P(l.x + l.dx, l.y + l.dy)];
 
   /* 이름과 조사 */
-  const kindOf = o => o.t === 'P' ? '점' : o.t === 'C' ? (o.arc ? '호' : '원') : o.t === 'S' ? (o.full ? '직선' : '선분') : !o.r ? '직선' : isFinite(o.r[0]) && isFinite(o.r[1]) ? '선' : '반직선';
+  const kindOf = o => o.t === 'P' ? '점' : o.t === 'C' ? (o.arc ? '호' : '원') : o.t === 'S' ? (o.full ? '직선' : '선분') : !o.r ? '직선' : isFinite(o.r[0]) && isFinite(o.r[1]) ? '선분' : '반직선';
+  /* 양 끝이 보이는 선을 선분으로. 늘려 놓은 것은 원래 구간. 끝이 없으면 null */
+  const segOf = o => {
+    const tag = { ...(o.id != null && { id: o.id }), ...(o.name && { name: o.name }) };
+    if (o.t === 'S') return { ...S(...ends(o)), ...tag };
+    if (o.t !== 'L') return null;
+    if (o.seg) return { ...o.seg, ...tag };
+    return o.r && isFinite(o.r[0]) && isFinite(o.r[1]) ? { ...S(at1(o, o.r[0]), at1(o, o.r[1])), ...tag } : null;
+  };
   const nm = o => o.t === 'C' ? kindOf(o) + (o.name || '').replace(/^\D+/, '') : kindOf(o) + (o.name ? ' ' + o.name : '');
   const hasBat = s => { const c = s.at(-1), k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? k % 28 > 0 : /[LMNRlmnr013678]/.test(c); };
   const jo = (s, pair) => { const [a, b] = pair.split('/'); return s + (hasBat(s) ? a : b); };
@@ -201,6 +210,8 @@ const Geo = (() => {
   op('1-7', 'S', '한 끝이 중심이고 다른 끝을 지나는 원', 0, ([s]) => ends(s).map(p => C(p, len(s))));
   op('1-8', 'S', '양쪽으로 늘린 직선', 0, ([s]) => [thru(...ends(s))]);
   op('1-9', 'S', 'n등분점', N, ([s], v) => seq(v.n - 1, i => P(s.x1 + (s.x2 - s.x1) * i / v.n, s.y1 + (s.y2 - s.y1) * i / v.n)));
+  op('1-13', 'S', '양 끝에서 직각이고 길이가 같은 두 선분', 0, ([s]) => { const [a, b] = ends(s), x = b.x - a.x, y = b.y - a.y; return [1, -1].map(k => { const f = p => P(p.x - k * y, p.y + k * x); return { t: 'T', s: [S(a, f(a)), S(b, f(b))], lab: dirOf(-k * y, k * x) }; }); });
+  op('1-14', 'P', '상대좌표의 점', [{ key: 'x', label: '가로', def: 3, any: true }, { key: 'y', label: '세로', def: 2, any: true }], ([p], v) => [P(p.x + v.x, p.y + v.y)], () => SAME('고른 점과 같은 자리예요.'));
   op('1-10', 'C', '중심', 0, ([c]) => [P(c.x, c.y)]);
   op('1-11', 'C', '중심이 같은 원', LEN(), ([c], v) => [C(c, v.r)], ([c]) => SAME('반지름이 같아서 이 원과 똑같아요.'));
   op('1-12', '*', '옮긴 복사본', [{ key: 'x', label: '가로', def: 2, any: true }, { key: 'y', label: '세로', def: 0, any: true }], ([g], v) => [move(g, v.x, v.y)], ([g]) => SAME('옮긴 자리가 제자리와 같아요.'));
@@ -229,7 +240,7 @@ const Geo = (() => {
   op('점선-4', 'PL', '점이 중심이고 선에 접하는 원', 0, ([p, l]) => [C(p, abs(off(l, p)))], ([p, l]) => ZERO(onIt(p, l, '접하는 원의 반지름이 0이에요.')));
   op('점선-5', 'PL', '점을 선에 대해 선대칭한 점', 0, ([p, l]) => [flip(p, l)], ([p, l]) => SAME(onIt(p, l, '선대칭해도 제자리예요.')));
   op('점선-6', 'PL', '선을 점에 대해 점대칭한 선', 0, ([p, l]) => [half(l, p)], ([p, l]) => SAME(onIt(p, l, '점대칭해도 자기 자신이에요.')));
-  op('점선-7', 'PL', '점이 중심이고 선분 길이가 반지름인 원', 0, ([p, l]) => [l.t === 'S' ? C(p, len(l)) : null], ([p, l]) => COND(l.r && isFinite(l.r[0] + l.r[1]) ? '이 선의 끝은 임의로 정한 것이라 길이로 쓸 수 없어요. 두 점을 이은 선분을 골라 주세요.' : '직선은 길이가 없어서 반지름으로 쓸 수 없어요. 선분을 골라 주세요.', [1]));
+  op('점선-7', 'PL', '점이 중심이고 선분 길이가 반지름인 원', 0, ([p, l]) => [l.t === 'S' ? C(p, len(l)) : null], ([p, l]) => COND('직선은 길이가 없어서 반지름으로 쓸 수 없어요. 선분을 골라 주세요.', [1]));
   op('점선-8', 'PL', '선과 주어진 각을 이루는 직선', ANG.map(x => ({ ...x, any: true })), ([p, l], v) => [1, -1].map(s => { const d = li(l), a = s * deg(v.a); return L(p.x, p.y, d.dx * cos(a) - d.dy * sin(a), d.dx * sin(a) + d.dy * cos(a)); }), ([p, l]) => SAME(onIt(p, l, '이 각도로는 그 선과 겹쳐요.')));
   op('점선-9', 'PL', '점을 지나고 선에 접하는 원', LEN(), ([p, l], v) => byR(touch(l, v.r), [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 지름보다 멀어요.'));
   op('점선-10', 'PL', '중심이 선 위이고 점을 지나는 원', LEN(), ([p, l], v) => byR([l], [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 반지름보다 멀어요.'));
@@ -305,11 +316,13 @@ const Geo = (() => {
   op('원원-8', 'CC', '중심이 한 원 위이고 다른 원에 접하는 원', LEN(), ([a, b], v) => { const x = byR([a], touch(b, v.r), v.r), y = byR([b], touch(a, v.r), v.r), r = lab([...x, ...y], [...Array(4).fill('중심 ' + a.name + ' 위'), ...Array(4).fill('중심 ' + b.name + ' 위')]); r.inf = x.inf || y.inf; return r; }, () => NONE('이 반지름으로는 한 원 위에서 다른 원에 닿는 자리가 없어요.'));
 
   /* ───── 점 + 점 + 점 ───── */
+  const byRun = (id, o, v) => ops.find(x => x.id === id).run(o, v);
   const each = f => o => { const r = [0, 1, 2].map(i => f(o[i], o[(i + 1) % 3], o[(i + 2) % 3])); return lab(r, o.map(p => '꼭짓점 ' + p.name)); };
   const flat = ([a, b, c]) => { const l = thru(a, b); return !l || onL(l, c); };
   const line3 = () => COND('세 점이 한 직선 위에 있어서 삼각형이 되지 않아요.');
   const tri = f => (o, v) => flat(o) ? [null] : f(o, v);
-  op('점점점-1', 'PPP', '세 점을 지나는 원 (외접원)', 0, tri(([a, b, c]) => { const [o] = LL(bis(a, b), bis(b, c)); return [o && C(o, dist(o, a))]; }), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 원이 없어요.'));
+  op('점점점-1', 'PPP', '세 점을 지나는 원', 0, tri(([a, b, c]) => { const [o] = LL(bis(a, b), bis(b, c)); return [o && C(o, dist(o, a))]; }), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 원이 없어요.'));
+  op('점점점-14', 'PPP', '세 점을 지나는 호', 0, (o, v) => byRun('점점점-1', o, v), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 호가 없어요.'));
   op('점점점-2', 'PPP', '삼각형', 0, tri(([a, b, c]) => [{ t: 'T', s: [S(a, b), S(b, c), S(c, a)] }]), line3);
   op('점점점-3', 'PPP', '세 변에 접하는 원', 0, tri(o => {
     const [A, B, D] = o, a = dist(B, D), b = dist(D, A), c = dist(A, B), K = abs((B.x - A.x) * (D.y - A.y) - (B.y - A.y) * (D.x - A.x));
@@ -368,13 +381,115 @@ const Geo = (() => {
 
   /* 편집(이동·회전·대칭)이나 우클릭(늘리기)이 대신하는 항목. 목록에는 없지만 예전 그림을 열 때 쓴다 */
   for (const id of ['1-12', '점점선-3', '점점원-3', '점점-11', '점선-12', '점원-13', '점점-7', '점선-5', '점선-6', '점원-8', '선선-4', '선원-7', '점점-2', '1-8']) ops.find(o => o.id === id).old = true;
+  /* 세 점에서 한 단계 더 작도해야 나오는 것. 고른 점을 직접 지나거나 중심으로 삼지 않거나, 삼각형을 거쳐야 나온다 */
+  const NEXT = [
+    ['점점점-4', '각의 이등분선', '삼각형의 두 변을 고르세요.'], ['점점점-5', '중선', '변의 중점을 만들고, 그 중점과 맞은편 꼭짓점을 이으세요.'],
+    ['점점점-9', '무게중심', '중선 두 개의 교점이에요.'], ['점점점-6', '꼭짓점에서 맞은편 변에 그은 수선', '꼭짓점과 맞은편 변을 고르세요.'],
+    ['점점점-8', '수선의 발', '꼭짓점과 맞은편 변을 고르세요.'], ['점점점-10', '수심', '수선 두 개의 교점이에요. 둔각삼각형이면 연장한 곳에서 만나요.'],
+    ['점점점-3', '세 변에 접하는 원', '세 변을 고르세요. 안쪽 원(내접원)의 중심은 각의 이등분선들의 교점이에요.'], ['점점점-7', '맞은편 변에 평행한 직선', '꼭짓점과 맞은편 변을 고르세요.'],
+    ['점점점-11', '평행사변형의 넷째 꼭짓점', '그 평행선 두 개의 교점이에요.'], ['점점점-13', '꼭짓점을 변에 대해 선대칭한 점', '편집의 대칭에서 꼭짓점과 맞은편 변을 차례로 누르세요.'],
+  ];
+  for (const [id] of NEXT) ops.find(o => o.id === id).old = true;
+  /* 처음부터 늘린 모양으로 그리는 것: 수직이등분선은 보조선(우클릭하면 선분), 세 점을 지나는 원은 완전한 원 */
+  for (const id of ['1-5', '점점-4']) ops.find(o => o.id === id).inf = true;
+  ops.find(o => o.id === '점점점-1').whole = true;
+
+  const WHY = {
+    "1-1": "중심에서 같은 거리에 있는 점을 모두 모으면 원이다. 중심과 반지름이 원 하나를 정한다.",
+    "1-2": "점 하나를 지나는 직선은 무수히 많다. 각도를 정하면 하나가 된다.",
+    "1-3": "선에서 거리가 같은 점들을 한쪽에 모으면 평행선이 된다. 그래서 양쪽에 하나씩이다.",
+    "1-4": "두 끝에서 거리가 같은, 선분 위의 한 점이다.",
+    "1-5": "두 끝에서 거리가 같은 점들을 모두 모은 직선이다.",
+    "1-6": "중점이 중심이다. 이 원 위의 점에서 두 끝을 보면 언제나 직각이다.",
+    "1-7": "선분의 길이가 반지름이 된다. 두 원이 만나는 점을 두 끝과 이으면 정삼각형이다.",
+    "1-9": "선분을 길이가 같은 n조각으로 나누는 점들이다.",
+    "1-10": "원 위의 모든 점에서 거리가 같은 한 점이다.",
+    "1-11": "중심이 같고 반지름이 다른 두 원은 만나지 않고, 간격이 어디서나 같다.",
+    "점점-1": "두 점을 잇는 선 가운데 가장 짧다.",
+    "점점-3": "두 점에서 거리가 같은 점 가운데 가장 가까운 점이다.",
+    "점점-4": "두 점에서 거리가 같은 점들을 모두 모은 직선이다.",
+    "점점-5": "두 점의 중점이 중심이다. 이 원 위의 점에서 두 점을 보면 언제나 직각이다.",
+    "점점-6": "중심과 원 위의 한 점이 정해지면 반지름이 정해져 원도 하나로 정해진다.",
+    "점점-8": "두 점 사이를 같은 간격으로 나누는 점들이다.",
+    "점점-9": "두 점까지의 거리의 비가 m:n인 점이다. 사이에 있으면 내분점, 바깥에 있으면 외분점이다.",
+    "점점-10": "중심은 두 점의 수직이등분선 위에 있다. 반지름까지 정하면 많아야 둘이다.",
+    "점선-1": "한 점을 지나고 선에 수직인 직선은 하나뿐이다.",
+    "점선-2": "선 밖의 한 점을 지나고 선과 만나지 않는 직선은 하나뿐이다.",
+    "점선-3": "선 위에서 이 점과 가장 가까운 점이다.",
+    "점선-4": "점에서 선까지의 거리, 곧 수선의 길이가 반지름이다.",
+    "점선-7": "선분의 길이를 그대로 반지름으로 옮긴다.",
+    "점선-8": "한 점을 지나고 선과 주어진 각을 이루는 직선은 양쪽으로 기울어 둘이다. 직각이면 하나로 겹친다.",
+    "점선-9": "중심은 점에서도 선에서도 반지름만큼 떨어져 있다.",
+    "점선-10": "중심은 점에서 반지름만큼 떨어진 원과 선이 만나는 곳이다.",
+    "점선-11": "점에서 그 거리만큼 떨어진 원과 선이 만나는 곳이다.",
+    "점원-1": "접선은 접점에서 반지름과 직각이다. 점이 원 밖에 있으면 접선은 둘이고, 접점까지의 길이가 같다.",
+    "점원-2": "접점에서는 반지름과 접선이 직각이다. 그래서 점과 중심을 지름의 양 끝으로 하는 원 위에 있다.",
+    "점원-3": "두 점을 지나는 직선은 하나뿐이다. 이 직선은 원을 똑같이 둘로 나눈다.",
+    "점원-4": "점과 중심을 지나는 직선이 원과 만나는 두 곳이다.",
+    "점원-5": "두 원이 접하면 중심 사이의 거리가 반지름의 합이거나 차다.",
+    "점원-6": "중심에서 점까지의 거리가 반지름이 된다.",
+    "점원-7": "반지름이 같으면 두 원은 합동이다.",
+    "점원-9": "원을 한 바퀴 돌며 같은 각도로 나눈 점들이다. 고른 점까지 이으면 정n각형이 된다.",
+    "점원-10": "점에서 그 거리만큼 떨어진 원과 고른 원이 만나는 곳이다.",
+    "점원-11": "중심은 점에서 반지름만큼 떨어져 있고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "점원-12": "중심은 점에서 반지름만큼 떨어진 원과 고른 원이 만나는 곳이다.",
+    "선선-1": "평행하지 않은 두 직선은 꼭 한 점에서 만난다.",
+    "선선-2": "두 선에서 거리가 같은 점들을 모두 모은 직선이다. 둘이 나오고 서로 수직이다.",
+    "선선-3": "두 평행선에서 거리가 같은 점들을 모두 모은 직선이다.",
+    "선선-5": "만나는 두 선이면 사이의 각을, 평행한 두 선이면 사이의 간격을 똑같이 나눈다.",
+    "선선-6": "중심은 두 선에서 모두 반지름만큼 떨어져 있다. 그래서 각의 이등분선 위에 있다.",
+    "선선-7": "중심은 한 선 위에 있고, 다른 선에서 반지름만큼 떨어져 있다.",
+    "선원-1": "직선과 원은 많아야 두 점에서 만난다. 중심에서 선까지의 거리가 반지름보다 짧으면 둘이다.",
+    "선원-2": "접점은 중심을 지나는 수선이 원과 만나는 두 곳이다.",
+    "선원-3": "접점은 중심을 지나는 평행선이 원과 만나는 두 곳이다.",
+    "선원-4": "중심에서 선에 내린 수선이다. 선이 원을 자르면 잘린 현을 똑같이 둘로 나눈다.",
+    "선원-5": "중심을 지나고 선과 만나지 않는 직선은 하나뿐이다.",
+    "선원-6": "중심에서 선까지의 거리가 반지름이 된다.",
+    "선원-8": "접점에서 반지름과 직각이면서 선과 주어진 각을 이룬다.",
+    "선원-9": "중심은 선에서 반지름만큼 떨어져 있고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "선원-10": "중심은 선 위에 있고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "선원-11": "중심은 고른 원 위에 있고, 선에서 반지름만큼 떨어져 있다.",
+    "원원-1": "서로 다른 두 원은 많아야 두 점에서 만난다.",
+    "원원-2": "두 원에 함께 접하는 직선이다. 두 원이 서로 떨어져 있으면 넷이다.",
+    "원원-3": "두 원의 공통현을 늘린 직선이다. 두 중심을 잇는 직선과 수직으로 만난다.",
+    "원원-4": "두 중심을 지나는 직선은 두 원을 함께 똑같이 둘로 나눈다.",
+    "원원-5": "접선은 접점에서 반지름과 직각이다. 한 중심에서 다른 원에 그은 두 접선은 길이가 같다.",
+    "원원-6": "두 원이 접하면 중심 사이의 거리가 반지름의 합이거나 차다.",
+    "원원-7": "두 원에 접하는 원의 중심은 각 중심에서 반지름의 합이나 차만큼 떨어져 있다.",
+    "원원-8": "중심은 한 원 위에 있고, 다른 원의 중심에서 반지름의 합이나 차만큼 떨어져 있다.",
+    "점점점-1": "중심은 세 점에서 거리가 같은 한 곳뿐이다. 그래서 원도 하나뿐이다.",
+    "점점점-14": "세 점을 지나는 원에서, 세 점을 모두 담는 가장 짧은 부분이다.",
+    "점점점-2": "한 직선 위에 있지 않은 세 점은 삼각형 하나를 정한다.",
+    "점점점-12": "두 점 사이의 거리를 그대로 반지름으로 옮긴다. 컴퍼스로 길이를 재어 옮기는 것과 같다.",
+    "점점선-1": "중심은 두 점의 수직이등분선 위에 있고, 점까지의 거리와 선까지의 거리가 같다.",
+    "점점선-2": "중심은 두 점의 수직이등분선과 선이 만나는 곳이다.",
+    "점점원-1": "중심은 두 점의 수직이등분선 위에 있고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "점점원-2": "중심은 두 점의 수직이등분선과 고른 원이 만나는 곳이다.",
+    "점선선-1": "중심은 두 선에서 거리가 같고, 점까지의 거리도 그와 같다.",
+    "점선선-2": "중심은 한 선 위에 있고, 점까지의 거리와 다른 선까지의 거리가 같다.",
+    "점선원-1": "중심에서 점과 선까지의 거리가 같고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "점선원-2": "중심은 선 위에 있고 점까지의 거리가 반지름이다. 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "점원원-1": "중심에서 점까지의 거리가 반지름이고, 두 원의 중심까지의 거리는 반지름의 합이거나 차다.",
+    "선선선-1": "중심은 세 선에서 거리가 같은 곳, 곧 각의 이등분선들이 만나는 곳이다. 세 선이 삼각형을 이루면 넷이다.",
+    "선선선-2": "중심은 한 선이 나머지 두 선의 각의 이등분선과 만나는 곳이다.",
+    "선선선-3": "세 선이 둘씩 만나는 세 점이 꼭짓점이 된다.",
+    "선선원-1": "중심은 두 선에서 거리가 같고, 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "선선원-2": "중심은 두 선의 각의 이등분선이 고른 원과 만나는 곳이다.",
+    "선선원-3": "중심은 한 선 위에 있고 다른 선까지의 거리가 반지름이다. 두 중심 사이의 거리는 반지름의 합이거나 차다.",
+    "선원원-1": "중심에서 선까지의 거리가 반지름이고, 두 원의 중심까지의 거리는 반지름의 합이거나 차다.",
+    "선원원-2": "중심은 선 위에 있고, 두 원의 중심까지의 거리는 반지름의 합이거나 차다.",
+    "원원원-1": "세 원의 중심까지의 거리가 모두 반지름의 합이거나 차다. 많으면 여덟 개까지 나온다.",
+    "1-13": "선분과 길이가 같고 직각인 두 변이다. 바깥쪽 두 끝을 이으면 정사각형이 된다.",
+    "1-14": "고른 점을 가로와 세로로 정한 만큼 옮긴 자리다. 같은 방향과 거리로 되풀이하면 점들이 한 직선 위에 같은 간격으로 놓인다."
+  };
+  for (const o of ops) o.fact = WHY[o.id] || '';
 
   const byId = Object.fromEntries(ops.map(o => [o.id, o]));
   const rank = { P: 0, L: 1, S: 1, C: 2 }, key = { P: 'P', L: 'L', S: 'L', C: 'C' };
   /* 고른 순서를 없앤다: 종류 → 만든 순서 */
   const canon = objs => [...objs].sort((a, b) => rank[a.t] - rank[b.t] || (a.id ?? 0) - (b.id ?? 0));
   const opsFor = objs => {
-    if (objs.length === 1) { const t = objs[0].t; return ops.filter(o => !o.old && (o.kinds === '*' || o.kinds === t || (o.kinds === 'X' && isLine(objs[0])))); }
+    if (objs.length === 1) { const t = objs[0].t; return ops.filter(o => !o.old && (o.kinds === '*' || o.kinds === t || ('XS'.includes(o.kinds) && isLine(objs[0])))); }
     const k = objs.map(o => key[o.t]).join('');
     return ops.filter(o => !o.old && o.kinds === k && k.length > 1);
   };
@@ -389,12 +504,14 @@ const Geo = (() => {
   };
   /* 결과: {slots:[도형|null], bad:null|{kind,msg,who}} — bad는 하나도 만들 수 없을 때의 이유 */
   const evaluate = (o, objs, v = {}) => {
+    if (o.kinds === 'S' || o.id === '점선-7') objs = objs.map(x => isLine(x) ? segOf(x) || x : x);
     const n = objs.length, fail = (kind, msg, who) => ({ slots: [], bad: { kind, msg, who: (who || objs.map((_, i) => i)).map(i => objs[i].id) } });
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const a = objs[i], b = objs[j];
       if (same(a, b)) return fail('이미 있음', `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 같은 자리에 겹쳐 있어요.`, [i, j]);
       if (collin(a, b)) return fail('무수히 많음', `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 한 직선 위에 있어서 하나로 정해지지 않아요.`, [i, j]);
     }
+    if (o.kinds === 'S' && objs[0].t !== 'S') return fail('조건이 안 맞음', `${jo(nm(objs[0]), '은/는')} ${objs[0].r ? '한쪽 끝이' : '끝이'} 없어요. 양 끝이 있는 선분이어야 해요.`);
     const inp = checkInput(o, v);
     if (inp) return fail('조건이 안 맞음', inp, []);
     const raw = o.run(objs, v), seen = [];
@@ -417,10 +534,11 @@ const Geo = (() => {
     const t = text.replace(/\s/g, '').replace(/−/g, '-').replace(/^[Rㄱ]/, 'r').replace(/^[Dㅇ]/, 'd').replace(/^[∠＜]/, '<').replace(/[×xX]/g, '*'), num = '-?(?:\\d+\\.?\\d*|\\.\\d+)', is = r => new RegExp(`^${r}$`).exec(t);
     const kind = { r: 'r', d: 'd', '<': 'a', '/': 'n', '': 'num' };
     let m;
-    if (m = is(`(${num}),(${num})`)) return { k: 'xy', x: +m[1], y: +m[2] };
+    if (m = is(`(${num}),(${num})(?:\\*(${num}))?`)) return { k: 'xy', x: +m[1], y: +m[2], ...(m[3] != null && { n: +m[3], nreal: m[3].includes('.') }) };
+    if (is(`${num},${num},.*`)) return { k: 'xyn' };
     if (m = is(`([rd</]?)(${num})`)) return { k: kind[m[1]], v: +m[2], real: m[2].includes('.') };
     if (m = is(`([d<]?)(${num})\\*(${num})`)) return { k: kind[m[1]], v: +m[2], n: +m[3], nreal: m[3].includes('.') };
-    if (/^[rd</]?(-|\.|-\.)?$/.test(t) || is(`${num},(-|\\.|-\\.)?`) || is(`[d<]?${num}\\*(-|\\.|-\\.)?`)) return { k: 'part' };
+    if (/^[rd</]?(-|\.|-\.)?$/.test(t) || is(`${num},(-|\\.|-\\.)?`) || is(`[d<]?${num}\\*(-|\\.|-\\.)?`) || is(`${num},${num}\\*(-|\\.|-\\.)?`)) return { k: 'part' };
     return { k: 'bad' };
   };
   /* 같은 거리·각도로 여러 개. each는 자리마다 쓸 값과 자리 번호. 양쪽(both)은 grp가 같은 한쪽들과 겹쳐 보이지 않게 따로 본다 */
@@ -462,9 +580,22 @@ const Geo = (() => {
   /* 친 숫자의 가능한 뜻을 모두 찾는다. list: 만들 수 있는 뜻, no: 안 되는 뜻과 이유. all은 점만 골랐을 때 그 점이 놓인 선을 찾을 자리 */
   const typed = (objs, text, all = []) => {
     const q = read(text), out = { q, list: [], no: [], msg: '' };
-    if (q.k === 'part') out.msg = /,/.test(text) ? '쉼표 뒤에 y좌표를 이어서 치세요.' : /[*×xX]/.test(text) ? '* 뒤에 개수를 이어서 치세요.' : '숫자를 이어서 치세요.';
+    if (q.k === 'part') out.msg = /[*×xX]/.test(text) ? '* 뒤에 개수를 이어서 치세요.' : /,/.test(text) ? '쉼표 뒤에 y좌표를 이어서 치세요.' : '숫자를 이어서 치세요.';
     else if (q.k === 'bad') out.msg = '3, 2.5, /3, r3, d5*3, <30*3, 좌표 3,5처럼 치세요.';
-    else if (q.k === 'xy') out.list.push({ xy: true, name: `점 (${q.x}, ${q.y})`, slots: [P(q.x, q.y)] });
+    else if (q.k === 'xyn') out.msg = '개수는 3,2*5처럼 *를 붙여서 쳐 주세요.';
+    else if (q.k === 'xy') {
+      const w = byId['1-14'], one = objs.length === 1 && objs[0].t === 'P', no = msg => { out.no.push({ name: w.name, kind: '조건이 안 맞음', msg }); return out; };
+      if (objs.length > 2) return no('이미 3개를 골라서 점을 더할 수 없어요. 선택을 풀고 치세요.');
+      if (!one && q.n != null) return no('어디서부터 잴지 점을 하나만 골라 주세요.');
+      if (!one) out.list.push({ xy: true, name: `점 (${q.x}, ${q.y})`, slots: [P(q.x, q.y)] });
+      else {
+        const nm1 = `${nm(objs[0])}에서 (${q.x}, ${q.y})`, v = { x: q.x, y: q.y }, r = evaluate(w, objs, v);
+        if (r.bad) { out.no.push({ name: w.name, kind: r.bad.kind, msg: r.bad.msg }); return out; }
+        if (q.n == null) out.list.push({ op: w, objs, v, rel: true, name: `${nm1}만큼 떨어진 점`, slots: r.slots });
+        else if (q.nreal || q.n % 1 || q.n < 1 || q.n > 60) return no('개수는 1부터 60까지의 자연수로 넣어 주세요.');
+        else { batch(out, w, objs, c => `${nm1}씩 이어진 점 ${c}개`, [['', times(q.n, i => ({ v: { x: nice(q.x * i), y: nice(q.y * i) }, slot: 0 }))]]); out.list.at(-1).rel = true; }
+      }
+    }
     if (out.msg || q.k === 'xy') return out;
     const ps = objs.filter(o => o.t === 'P'), ls = objs.filter(isLine), simple = objs.length === ps.length + ls.length && ps.length < 2 && ls.length < 2, p = simple ? ps[0] : null, own = simple ? ls[0] : null;
     const under = p && !own ? all.filter(l => onL(l, p)).filter((l, i, a) => !a.slice(0, i).some(x => collin(x, l))) : [], lines = own ? [own] : under, on = p && lines.some(l => onL(l, p));
@@ -522,8 +653,43 @@ const Geo = (() => {
     const m = k => [Math.min(...b.map(p => p[k])), Math.max(...b.map(p => p[k]))], [a, c] = m('x'), [e, f] = m('y');
     return { c: P((a + c) / 2, (e + f) / 2), d: hypot(c - a, f - e) };
   };
-  /* 만든 직선은 선분으로, 원은 호로 보이게 처음 구간을 정한다 */
-  const dress = (op, objs, g) => {
+  /* ───── 새 선분의 길이는 고른 선과 같게 ─────
+     고른 선의 양 끝(없으면 null). ex는 만들 때의 구간을 기억해 둔 것 */
+  const exOf = l => l.ex || (l.t === 'S' && !l.full ? ends(l) : l.t === 'L' && l.r ? l.r.map(t => isFinite(t) ? at1(l, t) : null) : [null, null]);
+  /* 선 위의 점 c에서 잰 양 끝까지의 거리 */
+  const reach = (l, c) => { const t = par1(l, c), [a, b] = exOf(l); return [a ? par1(l, a) - t : -Infinity, b ? par1(l, b) - t : Infinity]; };
+  const slide = ([a, b]) => a > 0 ? [0, b - a] : b < 0 ? [a - b, 0] : [a, b];
+  const sized = (op, objs, g) => {
+    const ls = objs.filter(isLine), l = ls[0], p = objs.find(o => o.t === 'P'), c = objs.find(o => o.t === 'C'); if (!l) return null;
+    const G0 = li(g), way = m => { m = li(m); return m.dx * G0.dx + m.dy * G0.dy >= -1e-9 ? 1 : -1; };
+    const lay = ([a, b], at, w) => { const t = par1(g, at); return w > 0 ? [t + a, t + b] : [t - b, t - a]; };
+    const side = q => lay(slide(reach(l, q)), q, way(l));
+    switch (op.id) {
+      case '1-3': return lay(reach(l, at1(l, 0)), at1(l, 0), way(l));
+      case '점선-2': return side(p);
+      case '선원-5': return side(c);
+      case '선원-2': return side(foot(c, g));
+      case '점선-8': return lay(slide(reach(l, p)), p, 1);
+      case '점선-1': return onL(l, p) ? lay(slide(reach(l, p)), p, 1) : null;
+      case '선원-4': return onL(l, c) ? lay(slide(reach(l, c)), c, 1) : null;
+      case '선원-8': { const [a, b] = reach(l, c), h = (b - a) / 2, t = par1(g, foot(c, g)); return [t - h, t + h]; }
+      case '선선-2': case '선선-3': case '선선-5': {
+        const m = ls[1], [x] = LL(l, m);
+        if (x) { const u = reach(l, x), w = reach(m, x), n = r => r.filter(t => !isFinite(t)).length, second = n(w) - n(u) || (n(u) ? 0 : w[1] - w[0] - u[1] + u[0]); return second > 1e-7 ? lay(w, x, way(m)) : lay(u, x, way(l)); }
+        const u = exOf(l); let w = exOf(m); const A = li(l), B = li(m); if (A.dx * B.dx + A.dy * B.dy < 0) w = [w[1], w[0]];
+        const k = off(l, at1(g, 0)) / off(l, at1(m, 0)), e = u.map((q, i) => q && w[i] ? par1(g, P(q.x + k * (w[i].x - q.x), q.y + k * (w[i].y - q.y))) : null);
+        const r = way(l) > 0 ? e : [e[1], e[0]]; return [r[0] ?? -Infinity, r[1] ?? Infinity];
+      }
+    }
+    return null;
+  };
+  /* 만든 직선은 선분으로, 원은 호로 보이게 처음 구간을 정한다. early는 이 길이 규칙이 생기기 전에 그린 것 */
+  const dress = (op, objs, g, early) => {
+    if (g.t === 'L' && !early) {
+      if (op.inf) { const h = (objs.length > 1 ? dist(objs[0], objs[1]) : len(segOf(objs[0]))) / 2; return { ...g, r: [-h, h] }; }
+      const r = sized(op, objs, g);
+      if (r) return isFinite(r[0]) || isFinite(r[1]) ? { ...g, r: r[0] < r[1] ? r : [r[1], r[0]], own: true } : g;
+    }
     if (g.t !== 'L' && g.t !== 'C') return g;
     const ms = marks(op, objs, g), keep = { ...(g.lab && { lab: g.lab }), ...(g.ext && { ext: g.ext }) };
     if (g.t === 'L') {
@@ -559,8 +725,10 @@ const Geo = (() => {
     return isFinite(t.t) && isFinite(u.t) && t.m && u.m ? S(at1(raw, t.t), at1(raw, u.t)) : { ...g, r: [t.t, u.t] };
   };
   const widen = g => { if (g.t === 'S') return { ...g, full: true }; const { r, arc, ...x } = g; return g.t === 'C' ? { ...x, r } : x; };
+  /* 후보로 보일 모양 */
+  const look = (op, objs, g) => { const x = dress(op, objs, g); return op.inf || op.whole ? widen(x) : x; };
   /* 늘려 놓은 선분은 직선으로 다룬다 */
-  const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
+  const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', seg: segOf(g), x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
   /* 지금 보이는 구간을 raw의 값으로 */
   const shown = (raw, g) => {
     if (g.t === 'C') return g.arc ? [g.arc[0], g.arc[0] + g.arc[1]] : null;
@@ -629,6 +797,6 @@ const Geo = (() => {
     if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
     return h;
   };
-  return { dress, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  return { dress, look, segOf, NEXT, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;
