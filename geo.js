@@ -411,33 +411,85 @@ const Geo = (() => {
     return { raw, ...(w ? fail(...w) : self ? fail('이미 있음', '결과가 고른 것과 똑같아요.') : fail('없음', FIT)) };
   };
   /* ───── 키보드로 친 숫자 ─────
-     3,5 좌표 · /3 등분 · r3 반지름이나 거리 · 2.나 2.5처럼 소수점이 있으면 실수라서 등분은 아님 · 3 가능한 뜻 모두 */
+     앞 글자가 숫자의 뜻을 정한다: r 반지름 · d 거리 · < 각도 · / 등분. 쉼표는 언제나 좌표, *는 언제나 개수.
+     글자가 없으면 가능한 뜻을 모두 찾는다. 소수점이 있으면(2.도) 실수라서 등분은 아니다 */
   const read = text => {
-    const t = text.replace(/\s/g, '').replace(/−/g, '-').replace(/^[Rㄱ]/, 'r'), num = '-?(?:\\d+\\.?\\d*|\\.\\d+)', is = r => new RegExp(`^${r}$`).exec(t);
+    const t = text.replace(/\s/g, '').replace(/−/g, '-').replace(/^[Rㄱ]/, 'r').replace(/^[Dㅇ]/, 'd').replace(/^[∠＜]/, '<').replace(/[×xX]/g, '*'), num = '-?(?:\\d+\\.?\\d*|\\.\\d+)', is = r => new RegExp(`^${r}$`).exec(t);
+    const kind = { r: 'r', d: 'd', '<': 'a', '/': 'n', '': 'num' };
     let m;
     if (m = is(`(${num}),(${num})`)) return { k: 'xy', x: +m[1], y: +m[2] };
-    if (m = is(`/(${num})`)) return { k: 'n', v: +m[1], real: m[1].includes('.') };
-    if (m = is(`r(${num})`)) return { k: 'r', v: +m[1] };
-    if (m = is(`(${num})`)) return { k: 'num', v: +m[1], real: t.includes('.') };
-    if (/^(|-|\.|-\.|r|r-|r\.|\/)$/.test(t) || is(`${num},(-|\\.|-\\.)?`)) return { k: 'part' };
+    if (m = is(`([rd</]?)(${num})`)) return { k: kind[m[1]], v: +m[2], real: m[2].includes('.') };
+    if (m = is(`([d<]?)(${num})\\*(${num})`)) return { k: kind[m[1]], v: +m[2], n: +m[3], nreal: m[3].includes('.') };
+    if (/^[rd</]?(-|\.|-\.)?$/.test(t) || is(`${num},(-|\\.|-\\.)?`) || is(`[d<]?${num}\\*(-|\\.|-\\.)?`)) return { k: 'part' };
     return { k: 'bad' };
   };
-  /* 친 숫자의 가능한 뜻을 모두 찾는다. list: 만들 수 있는 뜻, no: 안 되는 뜻과 이유 */
-  const typed = (objs, text) => {
+  /* 같은 거리·각도로 여러 개. each는 자리마다 쓸 값과 자리 번호. 양쪽(both)은 grp가 같은 한쪽들과 겹쳐 보이지 않게 따로 본다 */
+  const batch = (out, op, objs, title, sides, note = '') => {
+    const grp = `${op.id}:${objs.map(o => o.id)}`, put = (dir, each, both) => {
+      if (!each.length) return;
+      const slots = each.map(e => op.run(objs, e.v)[e.slot]);
+      if (slots.every(Boolean)) out.list.push({ op, objs, batch: true, both, grp, each, slots, note, name: title(each.length) + (dir ? ` · ${dir}` : '') });
+    };
+    const [a, b] = sides; if (!b) return put(a[0], a[1], false);
+    const lines = e => e.map(x => op.run(objs, x.v)[x.slot]), A = lines(a[1]), B = lines(b[1]), rest = b[1].filter((_, i) => !A.some(g => same(g, B[i])));
+    if (!rest.length) return put('', a[1], false);
+    put(a[0], a[1], false); put(b[0], b[1], false); put('양쪽', [...a[1], ...rest], true);
+  };
+  const dirOf = (x, y) => abs(y) >= abs(x) - 1e-9 ? (y > 0 ? '위쪽' : '아래쪽') : x > 0 ? '오른쪽' : '왼쪽';
+  const firstUp = s => ['아래쪽', '왼쪽'].includes(s[0][0]) ? [s[1], s[0]] : s;
+  const times = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1)), nice = x => +x.toFixed(10);
+  /* 거리: 선만 → 평행선, 선 밖의 점과 함께 → 점이 있는 쪽 평행선, 선 위의 점 → 선을 따라 떨어진 점 */
+  const distances = (out, p, lines, d, n, named) => {
+    for (const l of lines) {
+      const a = li(l), on = p && onL(l, p), w = on ? byId['점선-11'] : byId['1-3'], os = on ? [p, l] : [l], tag = named ? ` (${nm(l)})` : '';
+      const res = w.run(os, { r: 1 }), from = on ? p : foot(a, a);
+      let s = [0, 1].map(k => { const q = on ? res[k] : foot(from, res[k]); return [dirOf(q.x - from.x, q.y - from.y), times(n, i => ({ v: { r: nice(d * i) }, slot: k }))]; });
+      if (p && !on) s = [['점이 있는 쪽', s[off(l, p) * off(l, foot(p, res[0])) > 0 ? 0 : 1][1]]]; else s = firstUp(s);
+      batch(out, w, os, c => on ? `선을 따라 거리 ${d}씩 떨어진 점 ${c}개${tag}` : `간격 ${d}인 평행선 ${c}개`, s);
+    }
+  };
+  /* 각도: 기준선(없으면 x축)에서 같은 각도씩. 180°를 돌아 겹치는 것은 뺀다 */
+  const angles = (out, p, lines, a, n) => {
+    for (const l of lines.length ? lines : [null]) {
+      const op = byId[l ? '점선-8' : '1-2'], os = l ? [p, l] : [p], used = l && !onL(l, p) ? [] : [0], th = abs(a), ks = [];
+      times(n, i => { const t = nice(th * i % 180); if (!used.some(u => abs(u - t) < 1e-7 || abs(abs(u - t) - 180) < 1e-7)) { used.push(t); ks.push(t); } });
+      const base = l ? nm(l) : 'x축';
+      if (!ks.length) { out.no.push({ name: `${a}° 간격 각도선 · 기준 ${base}`, kind: '이미 있음', msg: '이 각도로는 기준선과 겹쳐요.' }); continue; }
+      const ccw = ['반시계', ks.map(t => ({ v: { a: t }, slot: 0 }))], cw = ['시계', ks.map(t => l ? { v: { a: t }, slot: 1 } : { v: { a: -t }, slot: 0 })];
+      batch(out, op, os, c => `${th}° 간격 각도선 ${c}개 · 기준 ${base}`, a < 0 ? [cw, ccw] : [ccw, cw], ks.length < n ? `180°를 돌아 겹치는 것을 빼면 한 방향에 ${ks.length}개예요.` : '');
+    }
+  };
+  /* 친 숫자의 가능한 뜻을 모두 찾는다. list: 만들 수 있는 뜻, no: 안 되는 뜻과 이유. all은 점만 골랐을 때 그 점이 놓인 선을 찾을 자리 */
+  const typed = (objs, text, all = []) => {
     const q = read(text), out = { q, list: [], no: [], msg: '' };
-    if (q.k === 'part') out.msg = /,/.test(text) ? '쉼표 뒤에 y좌표를 이어서 치세요.' : '숫자를 이어서 치세요.';
-    else if (q.k === 'bad') out.msg = '3, 2.5, /3, r3, 좌표 3,5처럼 치세요.';
+    if (q.k === 'part') out.msg = /,/.test(text) ? '쉼표 뒤에 y좌표를 이어서 치세요.' : /[*×xX]/.test(text) ? '* 뒤에 개수를 이어서 치세요.' : '숫자를 이어서 치세요.';
+    else if (q.k === 'bad') out.msg = '3, 2.5, /3, r3, d5*3, <30*3, 좌표 3,5처럼 치세요.';
     else if (q.k === 'xy') out.list.push({ xy: true, name: `점 (${q.x}, ${q.y})`, slots: [P(q.x, q.y)] });
     if (out.msg || q.k === 'xy') return out;
-    const ops = objs.length ? opsFor(objs).filter(o => o.input.length === 1) : [];
-    for (const op of ops) {
-      const f = op.input[0]; if (q.k === 'n' && !f.int || q.k === 'r' && !f.len) continue;
-      const name = f.int ? op.name.replace('n등분', `${q.v}등분`) : `${op.name} · ${f.label.replace('(°)', '')} ${q.v}${/°/.test(f.label) ? '°' : ''}`;
-      if (f.int && q.real) { out.no.push({ name: op.name, kind: '조건이 안 맞음', msg: '소수점이 있으면 실수로 보아서, 등분하는 개수가 될 수 없어요.' }); continue; }
-      const v = { [f.key]: q.v }, r = evaluate(op, objs, v);
-      if (r.bad) out.no.push({ name, kind: r.bad.kind, msg: r.bad.msg }); else out.list.push({ op, v, name, slots: r.slots });
+    const ps = objs.filter(o => o.t === 'P'), ls = objs.filter(isLine), simple = objs.length === ps.length + ls.length && ps.length < 2 && ls.length < 2, p = simple ? ps[0] : null, own = simple ? ls[0] : null;
+    const under = p && !own ? all.filter(l => onL(l, p)).filter((l, i, a) => !a.slice(0, i).some(x => collin(x, l))) : [], lines = own ? [own] : under, on = p && lines.some(l => onL(l, p));
+    if (q.n != null) {
+      if (!simple || !objs.length) { out.msg = '개수(*)는 선 하나나 점 하나, 또는 그 둘을 함께 골랐을 때 써요.'; return out; }
+      const no = msg => { out.no.push({ name: '여러 개 만들기', kind: '조건이 안 맞음', msg }); return out; };
+      if (q.nreal || q.n % 1 || q.n < 1 || q.n > 60) return no(`개수는 1부터 60까지의 자연수로 넣어 주세요.${q.nreal ? ' 소수점이 있으면 실수로 봐요.' : ''}`);
+      const D = () => { if (q.v <= 0) out.no.push({ name: '같은 거리로 여러 개', kind: '조건이 안 맞음', msg: '거리는 0보다 커야 해요.' }); else if (!lines.length) { if (q.k === 'd') out.no.push({ name: '같은 거리로 여러 개', kind: '조건이 안 맞음', msg: `${jo(nm(p), '이/가')} 어느 선 위에도 없어서 따라갈 선이 없어요. 선도 함께 고르세요.` }); } else distances(out, p, lines, q.v, q.n, !own); };
+      const A = () => { if (!p) { if (q.k === 'a') out.no.push({ name: '같은 각도로 여러 개', kind: '조건이 안 맞음', msg: '각도선이 지날 점이 없어요. 점도 함께 고르세요.' }); } else angles(out, p, lines, q.v, q.n); };
+      if (q.k === 'd') D(); else if (q.k === 'a') A(); else if (on || !lines.length) { A(); D(); } else { D(); A(); }
+      return out;
     }
-    if (!out.list.length && !out.no.length) out.msg = !objs.length ? '객체를 먼저 고르거나, 점의 좌표를 3,5처럼 치세요.' : q.k === 'n' ? '고른 것에는 등분할 수 있는 것이 없어요.' : q.k === 'r' ? '고른 것에는 반지름이나 거리로 만드는 것이 없어요.' : '고른 것에는 숫자로 만드는 것이 없어요. 점의 좌표는 3,5처럼 치세요.';
+    const kindOfField = f => f.int ? 'n' : /°/.test(f.label) ? 'a' : f.label === '거리' ? 'd' : 'r';
+    const take = (op, os, tail = '') => {
+      const f = op.input[0], v = { [f.key]: q.v }, name = f.int ? op.name.replace('n등분', `${q.v}등분`) : `${op.name} · ${f.label.replace('(°)', '')} ${q.v}${/°/.test(f.label) ? '°' : ''}${tail}`;
+      if (f.int && q.real) return out.no.push({ name: op.name, kind: '조건이 안 맞음', msg: '소수점이 있으면 실수로 보아서, 등분하는 개수가 될 수 없어요.' });
+      const r = evaluate(op, os, v);
+      if (r.bad) out.no.push({ name, kind: r.bad.kind, msg: r.bad.msg }); else out.list.push({ op, objs: os, v, name, slots: r.slots });
+    };
+    const ask = k => q.k === 'num' || q.k === k;
+    if (ask('a')) for (const l of under) take(byId['점선-8'], [p, l], ` · 기준 ${nm(l)}`);
+    if (own && p && !on && ask('d') && q.v > 0) distances(out, p, lines, q.v, 1);
+    for (const op of objs.length ? opsFor(objs).filter(o => o.input.length === 1) : []) if (ask(kindOfField(op.input[0]))) take(op, objs, op.id === '1-2' ? ' · 기준 x축' : '');
+    if (q.v > 0 && ask('d')) for (const l of under) take(byId['점선-11'], [p, l], ` · ${nm(l)} 위`);
+    if (!out.list.length && !out.no.length) out.msg = !objs.length ? '객체를 먼저 고르거나, 점의 좌표를 3,5처럼 치세요.' : { n: '고른 것에는 등분할 수 있는 것이 없어요.', r: '고른 것에는 반지름으로 만드는 것이 없어요.', d: '고른 것에는 거리로 만드는 것이 없어요.', a: own ? '각도선이 지날 점도 함께 고르세요.' : '고른 것에는 각도로 만드는 것이 없어요.' }[q.k] || '고른 것에는 숫자로 만드는 것이 없어요. 점의 좌표는 3,5처럼 치세요.';
     return out;
   };
   /* ───── 보이는 구간 ───── */
