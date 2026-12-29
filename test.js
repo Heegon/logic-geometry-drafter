@@ -1,0 +1,100 @@
+/* 실행: node test.js — 107항목을 무작위 배치로 검증한다. */
+const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
+let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
+let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
+const mk = { P: () => P(u(-5, 5), u(-5, 5)), L: () => { const t = u(0, PI); return G.L(u(-4, 4), u(-4, 4), cos(t), sin(t)); }, S: () => S(P(u(-5, 5), u(-5, 5)), P(u(-5, 5), u(-5, 5))), C: () => C(P(u(-5, 5), u(-5, 5)), u(.4, 4)) };
+const name = (os) => os.map((o, i) => ({ ...o, id: i + 1, name: 'ABCDEF'[i] }));
+const E = 2e-5, eq = (a, b, s = 1) => abs(a - b) < E * Math.max(1, s, abs(a), abs(b));
+const d = G.dist, off = (l, p) => { const k = G.li(l); return abs(k.nx * p.x + k.ny * p.y - k.c); };
+const O = c => P(c.x, c.y);
+/* 독립 판정식: g가 o를 지나거나 접하는가 */
+const passC = (g, o) => o.t === 'P' ? eq(d(g, o), g.r, g.r) : o.t === 'C' ? eq(d(g, o), g.r + o.r, g.r) || eq(d(g, o), abs(g.r - o.r), g.r) : eq(off(o, g), g.r, g.r);
+const lineHit = (g, o) => o.t === 'P' ? off(g, o) < E : eq(off(g, o), o.r);
+const ang = (a, b) => { a = G.li(a); b = G.li(b); return Math.acos(Math.min(1, abs(a.dx * b.dx + a.dy * b.dy))) * 180 / PI; };
+const par = (a, b) => ang(a, b) < 1e-3, per = (a, b) => abs(ang(a, b) - 90) < 1e-3;
+const on = (p, o) => o.t === 'P' ? d(p, o) < E : o.t === 'C' ? eq(d(p, o), o.r) : off(o, p) < E;
+const cenOn = (g, os) => os.some(o => on(O(g), o));
+const all = (g, os) => os.every(o => passC(g, o));
+/* 중심이 한쪽 위, 나머지에 접함 */
+const role = (g, os, types = 'LSC') => os.some((o, i) => types.includes(o.t) && on(O(g), o) && os.every((x, j) => j === i || passC(g, x)));
+const eqd = (p, a, b) => eq(d(p, a), d(p, b));
+const two = l => [P(l.x, l.y), P(l.x + l.dx, l.y + l.dy)];
+const mirrorOK = (g, a, l) => { const p = g.t === 'P' || g.t === 'C' ? [[g, a]] : null; return p ? p.every(([x, y]) => eq(off(l, x), off(l, y)) && per(G.L(x.x, x.y, y.x - x.x, y.y - y.y + y.y - x.y), l) && on(P((x.x + y.x) / 2, (x.y + y.y) / 2), l)) : eq(ang(g, l), ang(a, l)); };
+const V = {
+  '1-1': (g, [p], v) => on(O(g), p) && eq(g.r, v.r), '1-2': (g, [p]) => off(g, p) < E, '1-3': (g, [l], v) => par(g, l) && eq(off(l, g), v.r),
+  '1-4': (g, [s]) => eqd(g, ...G.ends(s)) && on(g, s), '1-5': (g, [s]) => two(g).every(p => eqd(p, ...G.ends(s))), '1-6': (g, [s]) => G.ends(s).every(p => passC(g, p)) && eq(2 * g.r, G.len(s)),
+  '1-7': (g, [s]) => { const [a, b] = G.ends(s); return (on(O(g), a) && passC(g, b)) || (on(O(g), b) && passC(g, a)); }, '1-8': (g, [s]) => G.ends(s).every(p => off(g, p) < E),
+  '1-9': (g, [s], v) => { const [a] = G.ends(s), k = d(a, g) / G.len(s) * v.n; return on(g, s) && eq(k, Math.round(k)); }, '1-10': (g, [c]) => d(g, c) < E, '1-11': (g, [c], v) => d(g, c) < E && eq(g.r, v.r), '1-12': () => true,
+  '점점-1': (g, [a, b]) => G.ends(g).every(p => d(p, a) < E || d(p, b) < E), '점점-2': (g, o) => o.every(p => off(g, p) < E), '점점-3': (g, [a, b]) => eqd(g, a, b) && eq(2 * d(g, a), d(a, b)), '점점-4': (g, [a, b]) => two(g).every(p => eqd(p, a, b)),
+  '점점-5': (g, [a, b]) => all(g, [a, b]) && eq(2 * g.r, d(a, b)), '점점-6': (g, [a, b]) => eq(g.r, d(a, b)) && cenOn(g, [a, b]), '점점-7': (g, [a, b]) => [[a, b], [b, a]].some(([x, y]) => d(P((g.x + x.x) / 2, (g.y + x.y) / 2), y) < E),
+  '점점-8': (g, [a, b], v) => { const k = d(a, g) / d(a, b) * v.n; return eq(k, Math.round(k)) && eq(d(a, g) + d(g, b), d(a, b)); }, '점점-9': (g, [a, b], v) => { const k = d(a, g) / d(b, g), q = v.m / v.n; return off(G.L(a.x, a.y, b.x - a.x, b.y - a.y), g) < E && (eq(k, q) || eq(k, 1 / q)); },
+  '점점-10': (g, o, v) => all(g, o) && eq(g.r, v.r), '점점-11': (g, [a, b]) => eq(d(g, a), d(a, b)) || eq(d(g, b), d(a, b)),
+  '점선-1': (g, [p, l]) => off(g, p) < E && per(g, l), '점선-2': (g, [p, l]) => off(g, p) < E && par(g, l), '점선-3': (g, [p, l]) => on(g, l) && eq(d(g, p), off(l, p)), '점선-4': (g, [p, l]) => on(O(g), p) && passC(g, l), '점선-5': (g, [p, l]) => mirrorOK(g, p, l),
+  '점선-6': (g, [p, l]) => par(g, l) && eq(off(g, p), off(l, p)), '점선-7': (g, [p, l]) => on(O(g), p) && eq(g.r, G.len(l)), '점선-8': (g, [p, l], v) => off(g, p) < E && eq(ang(g, l), v.a), '점선-9': (g, o, v) => all(g, o) && eq(g.r, v.r), '점선-10': (g, [p, l], v) => on(O(g), l) && passC(g, p) && eq(g.r, v.r), '점선-11': (g, [p, l], v) => on(g, l) && eq(d(g, p), v.r), '점선-12': (g, [p, l], v) => eq(ang(g, l), v.a) && eq(off(g, p), off(l, p)),
+  '점원-1': (g, o) => o.every(x => lineHit(g, x)), '점원-2': (g, [p, c]) => on(g, c) && eq(d(g, p) ** 2 + c.r ** 2, d(p, c) ** 2), '점원-3': (g, [p, c]) => off(g, p) < E && off(g, c) < E, '점원-4': (g, [p, c]) => on(g, c) && (eq(d(g, p), abs(d(p, c) - c.r)) || eq(d(g, p), d(p, c) + c.r)), '점원-5': (g, [p, c]) => on(O(g), p) && passC(g, c), '점원-6': (g, [p, c]) => d(g, c) < E && passC(g, p),
+  '점원-7': (g, [p, c]) => on(O(g), p) && eq(g.r, c.r), '점원-8': (g, [p, c]) => eq(g.r, c.r) && d(P((g.x + c.x) / 2, (g.y + c.y) / 2), p) < E, '점원-9': (g, [p, c], v) => { if (!on(g, c)) return false; const t = (Math.atan2(g.y - c.y, g.x - c.x) - Math.atan2(p.y - c.y, p.x - c.x)) / 2 / PI * v.n; return eq(t, Math.round(t)); }, '점원-10': (g, [p, c], v) => on(g, c) && eq(d(g, p), v.r), '점원-11': (g, o, v) => all(g, o) && eq(g.r, v.r), '점원-12': (g, [p, c], v) => on(O(g), c) && passC(g, p) && eq(g.r, v.r), '점원-13': (g, [p, c]) => eq(g.r, c.r) && eq(d(g, p), d(c, p)),
+  '선선-1': (g, o) => o.every(l => on(g, l)), '선선-2': (g, [a, b]) => two(g).every(p => eq(off(a, p), off(b, p))), '선선-3': (g, [a, b]) => two(g).every(p => eq(off(a, p), off(b, p))) && par(g, a), '선선-4': (g, [a, b]) => eq(ang(g, a), ang(a, b)) || eq(ang(g, b), ang(a, b)), '선선-5': (g, [a, b], v) => { const A = ang(a, b), x = ang(g, a) , y = ang(g, b); return [A, 180 - A].some(t => { const k = x / t * v.n, q = (180 - x) / t * v.n, w = z => eq(z, Math.round(z)); return w(k) || w(q); }) && y >= 0; },
+  '선선-6': (g, o, v) => all(g, o) && eq(g.r, v.r), '선선-7': (g, o, v) => role(g, o) && eq(g.r, v.r),
+  '선원-1': (g, o) => o.every(x => on(g, x)), '선원-2': (g, [l, c]) => par(g, l) && lineHit(g, c), '선원-3': (g, [l, c]) => per(g, l) && lineHit(g, c), '선원-4': (g, [l, c]) => per(g, l) && off(g, c) < E, '선원-5': (g, [l, c]) => par(g, l) && off(g, c) < E, '선원-6': (g, [l, c]) => d(g, c) < E && passC(g, l), '선원-7': (g, [l, c]) => eq(g.r, c.r) && mirrorOK(g, c, l), '선원-8': (g, [l, c], v) => lineHit(g, c) && eq(ang(g, l), v.a), '선원-9': (g, o, v) => all(g, o) && eq(g.r, v.r), '선원-10': (g, [l, c], v) => on(O(g), l) && passC(g, c) && eq(g.r, v.r), '선원-11': (g, [l, c], v) => on(O(g), c) && passC(g, l) && eq(g.r, v.r),
+  '원원-1': (g, o) => o.every(x => on(g, x)), '원원-2': (g, o) => o.every(x => lineHit(g, x)), '원원-3': (g, [a, b]) => two(g).every(p => eq(d(p, a) ** 2 - a.r ** 2, d(p, b) ** 2 - b.r ** 2)), '원원-4': (g, o) => o.every(x => off(g, x) < E), '원원-5': (g, [a, b]) => (off(g, a) < E && lineHit(g, b)) || (off(g, b) < E && lineHit(g, a)), '원원-6': (g, [a, b]) => (d(g, a) < E && passC(g, b)) || (d(g, b) < E && passC(g, a)), '원원-7': (g, o, v) => all(g, o) && eq(g.r, v.r), '원원-8': (g, o, v) => role(g, o) && eq(g.r, v.r),
+  '점점점-1': all, '점점점-2': (g, o) => g.s.length === 3 && g.s.flatMap(G.ends).every(p => o.some(q => d(p, q) < E)), '점점점-3': (g, [a, b, c]) => [[a, b], [b, c], [c, a]].every(([p, q]) => passC(g, G.L(p.x, p.y, q.x - p.x, q.y - p.y))),
+  '점점점-4': (g, o) => o.some((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]], l = q => G.L(a.x, a.y, q.x - a.x, q.y - a.y); return two(g).every(p => eq(off(l(b), p), off(l(c), p))); }), '점점점-5': (g, o) => { const [a, m] = G.ends(g); return o.some((p, i) => d(p, a) < E && eqd(m, o[(i + 1) % 3], o[(i + 2) % 3]) && eq(2 * d(m, o[(i + 1) % 3]), d(o[(i + 1) % 3], o[(i + 2) % 3]))); },
+  '점점점-6': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return off(g, p) < E && per(g, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }), '점점점-7': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return off(g, p) < E && par(g, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }), '점점점-8': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]], l = G.L(b.x, b.y, c.x - b.x, c.y - b.y); return off(l, g) < E && eq(d(g, p), off(l, p)); }),
+  '점점점-9': (g, [a, b, c]) => eq(3 * g.x, a.x + b.x + c.x) && eq(3 * g.y, a.y + b.y + c.y), '점점점-10': (g, o) => o.every((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return abs((g.x - a.x) * (b.x - c.x) + (g.y - a.y) * (b.y - c.y)) < E * (1 + d(g, a)) * 10; }), '점점점-11': (g, o) => o.some((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return eq(g.x + a.x, b.x + c.x) && eq(g.y + a.y, b.y + c.y); }), '점점점-12': (g, o) => o.some((a, i) => on(O(g), a) && eq(g.r, d(o[(i + 1) % 3], o[(i + 2) % 3]))), '점점점-13': (g, o) => o.some((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return mirrorOK(g, a, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }),
+  '점점선-1': all, '점점선-2': (g, [a, b, l]) => all(g, [a, b]) && on(O(g), l), '점점선-3': (g, [a, b, l]) => par(g, l), '점점원-1': all, '점점원-2': (g, [a, b, c]) => all(g, [a, b]) && on(O(g), c), '점점원-3': (g, [a, b, c]) => eq(g.r, c.r) && eq(d(g, c), d(a, b)),
+  '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
+};
+ok(G.ops.length === 107, '항목 수 107'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
+const counts = {}, made = {};
+for (const o of G.ops) {
+  const ks = o.kinds === '*' ? ['P', 'L', 'S', 'C'] : o.kinds === 'X' ? ['L', 'S'] : [o.kinds]; counts[o.id] = new Set(); made[o.id] = 0;
+  for (let t = 0; t < 500; t++) {
+    let k = ks[t % ks.length], os = [...k].map(c => c === 'L' && t % 2 && o.kinds !== 'X' && o.kinds !== '*' ? 'S' : c).map(c => mk[c]());
+    if (o.id === '점원-9') os[0] = P(os[1].x + os[1].r * cos(t), os[1].y + os[1].r * sin(t));
+    if (o.id === '선선-3') { const l = G.li(os[0]); os[1] = G.L(u(-4, 4), u(-4, 4), l.dx, l.dy); }
+    os = name(os); const v = vals(o), c = G.canon(os), r = G.evaluate(o, c, v), gs = r.slots.filter(Boolean);
+    made[o.id] += gs.length > 0; counts[o.id].add(gs.length);
+    ok(gs.length || (r.bad && r.bad.msg && !/undefined|NaN/.test(r.bad.msg)), o.id + ' 이유 없음');
+    for (const g of gs) ok(V[o.id](g, c, v), `${o.id} 판정 실패 ${JSON.stringify(g)}`);
+    if (t < 120 && os.length > 1) {
+      /* 고른 순서를 섞어도, 만든 순서를 바꿔도 같은 결과 */
+      const sh = [...os].reverse(), r1 = G.evaluate(o, G.canon(sh), v), r2 = G.evaluate(o, G.canon(sh.map((x, i) => ({ ...x, id: i + 1 }))), v).slots.filter(Boolean);
+      ok(JSON.stringify(r1.slots) === JSON.stringify(r.slots), o.id + ' 고른 순서');
+      if (!/n등분|선선-5/.test(o.id + o.name)) ok(r2.length === gs.length && gs.every(g => r2.some(h => G.same(g, h))), `${o.id} 역할 순서 ${gs.length}/${r2.length}`);
+    }
+  }
+}
+for (const o of G.ops) ok(made[o.id] > 0, o.id + ' 한 번도 만들지 못함');
+console.log(G.ops.map(o => `${o.id}:${[...counts[o.id]].sort((a, b) => a - b).join('/')}`).join('  '));
+/* 특수 배치: [항목, 객체들, 기대 개수 또는 이유 종류, 값] */
+const l = (x, y, a, b) => G.L(x, y, a, b), p = P, c = (x, y, r) => C(P(x, y), r), s = (a, b, e, f) => S(P(a, b), P(e, f)), H = l(0, 0, 1, 0), W = l(0, 0, 0, 1);
+const N = '없음', M = '무수히 많음', I = '이미 있음', Z = '크기 없음', Q = '조건이 안 맞음';
+for (const [id, os, want, v] of [
+  ['1-3', [H], 2, { r: 1 }], ['1-3', [H], Q, { r: 0 }], ['1-11', [c(0, 0, 2)], I, { r: 2 }], ['1-12', [p(0, 0)], I, { x: 0, y: 0 }], ['1-12', [H], I, { x: 2, y: 0 }], ['1-9', [s(0, 0, 1, 0)], Q, { n: 1 }],
+  ['점점-1', [p(1, 1), p(1, 1)], I], ['점점-9', [p(0, 0), p(1, 0)], 1, { m: 2, n: 2 }], ['점점-10', [p(0, 0), p(4, 0)], 1, { r: 2 }], ['점점-10', [p(0, 0), p(5, 0)], N, { r: 2 }], ['점점-11', [p(0, 0), p(5, 0)], I, { a: 360 }],
+  ['점선-1', [p(3, 0), H], 1], ['점선-2', [p(3, 0), H], I], ['점선-2', [p(3, 0), s(0, 0, 1, 0)], I], ['점선-3', [p(3, 0), H], I], ['점선-4', [p(3, 0), H], Z], ['점선-5', [p(3, 0), H], I], ['점선-6', [p(3, 0), H], I], ['점선-6', [p(3, 0), s(0, 0, 1, 0)], 1], ['점선-7', [p(3, 1), H], Q], ['점선-7', [p(3, 1), s(0, 0, 1, 0)], 1],
+  ['점선-8', [p(3, 1), H], 1, { a: 90 }], ['점선-9', [p(0, 0), H], 2, { r: 1 }], ['점선-9', [p(0, 2), H], 1, { r: 1 }], ['점선-9', [p(0, 3), H], N, { r: 1 }], ['점선-12', [p(0, 0), H], I, { a: 180 }],
+  ['점원-1', [p(2, 0), c(0, 0, 1)], 2], ['점원-1', [p(1, 0), c(0, 0, 1)], 1], ['점원-1', [p(.5, 0), c(0, 0, 1)], N], ['점원-2', [p(1, 0), c(0, 0, 1)], I], ['점원-3', [p(0, 0), c(0, 0, 1)], M], ['점원-4', [p(1, 0), c(0, 0, 1)], 1], ['점원-4', [p(0, 0), c(0, 0, 1)], M], ['점원-5', [p(1, 0), c(0, 0, 1)], 1], ['점원-5', [p(0, 0), c(0, 0, 1)], N], ['점원-6', [p(0, 0), c(0, 0, 1)], Z], ['점원-6', [p(1, 0), c(0, 0, 1)], I], ['점원-7', [p(0, 0), c(0, 0, 1)], I], ['점원-8', [p(0, 0), c(0, 0, 1)], I], ['점원-9', [p(1, 0), c(0, 0, 1)], 4, { n: 5 }], ['점원-9', [p(2, 0), c(0, 0, 1)], Q, { n: 5 }], ['점원-13', [p(0, 0), c(0, 0, 1)], I, { a: 30 }], ['점원-10', [p(0, 0), c(0, 0, 1)], M, { r: 1 }], ['점원-12', [p(0, 0), c(0, 0, 1)], M, { r: 1 }], ['점원-11', [p(0, 0), c(0, 0, 1)], M, { r: .5 }],
+  ['선선-1', [H, l(0, 1, 1, 0)], N], ['선선-1', [H, W], 1], ['선선-1', [s(1, 1, 2, 2), H], 1], ['선선-2', [H, l(0, 1, 1, 0)], Q], ['선선-3', [H, W], Q], ['선선-4', [H, W], I], ['선선-5', [H, W], 4, { n: 3 }], ['선선-5', [H, l(0, 3, 1, 0)], 2, { n: 3 }], ['선선-6', [H, l(0, 3, 1, 0)], N, { r: 1 }], ['선선-6', [H, l(0, 2, 1, 0)], M, { r: 1 }], ['선선-7', [H, l(0, 2, 1, 0)], M, { r: 2 }], ['선선-7', [H, l(0, 2, 1, 0)], N, { r: 1 }], ['선선-1', [H, s(1, 0, 2, 0)], M],
+  ['선원-1', [H, c(0, 1, 1)], 1], ['선원-1', [H, c(0, 2, 1)], N], ['선원-2', [H, c(0, 1, 1)], 1], ['선원-5', [H, c(0, 0, 1)], I], ['선원-6', [H, c(0, 0, 1)], Z], ['선원-6', [H, c(0, 1, 1)], I], ['선원-7', [H, c(0, 0, 1)], I], ['선원-8', [H, c(0, 2, 1)], 2, { a: 90 }], ['선원-8', [H, c(0, 2, 1)], 2, { a: 0 }],
+  ['원원-1', [c(0, 0, 1), c(3, 0, 1)], N], ['원원-1', [c(0, 0, 1), c(2, 0, 1)], 1], ['원원-1', [c(0, 0, 1), c(0, 0, 2)], N], ['원원-2', [c(0, 0, 1), c(3, 0, 1)], 4], ['원원-2', [c(0, 0, 1), c(2, 0, 1)], 3], ['원원-2', [c(0, 0, 2), c(2, 0, 1)], 2], ['원원-2', [c(0, 0, 2), c(1, 0, 1)], 1], ['원원-2', [c(0, 0, 2), c(.2, 0, 1)], N], ['원원-3', [c(0, 0, 1), c(2, 0, 1)], Q], ['원원-4', [c(0, 0, 1), c(0, 0, 2)], M], ['원원-5', [c(0, 0, 2), c(.2, 0, 1)], N], ['원원-6', [c(0, 0, 1), c(0, 0, 2)], N], ['원원-7', [c(0, 0, 1), c(0, 0, 3)], M, { r: 1 }],
+  ['점점점-1', [p(0, 0), p(1, 0), p(2, 0)], N], ['점점점-2', [p(0, 0), p(1, 0), p(2, 0)], Q], ['점점점-11', [p(0, 0), p(1, 0), p(2, 0)], 2], ['점점점-12', [p(0, 0), p(1, 0), p(2, 0)], 3], ['점점점-10', [p(0, 0), p(1, 0), p(0, 1)], I], ['점점점-8', [p(0, 0), p(1, 0), p(0, 1)], 1],
+  ['점점선-1', [p(0, 1), p(3, 2), H], 2], ['점점선-1', [p(0, 1), p(3, 1), H], 1], ['점점선-1', [p(0, 1), p(3, -1), H], N], ['점점선-1', [p(0, 0), p(3, 1), H], 1], ['점점선-1', [p(0, 0), p(3, 0), H], N], ['점점선-2', [p(0, 1), p(0, 3), H], N], ['점점선-2', [p(0, 1), p(0, -1), H], M], ['점점선-3', [p(0, 1), p(1, 1), H], I],
+  ['점점원-1', [p(3, 1), p(-1, 4), c(0, 0, 1)], 2], ['점점원-1', [p(.2, .1), p(3, 1), c(0, 0, 1)], N], ['점점원-1', [p(1, 0), p(3, 1), c(0, 0, 1)], 1], ['점점원-1', [p(1, 0), p(0, 1), c(0, 0, 1)], N], ['점점원-2', [p(5, 0), p(7, 0), c(0, 0, 1)], N],
+  ['점선선-1', [p(2, 1), H, W], 2], ['점선선-1', [p(0, 0), H, W], N], ['점선선-1', [p(0, 0), H, l(0, 1, 1, 0)], 1], ['점선선-1', [p(0, 3), H, l(0, 1, 1, 0)], N], ['점선선-1', [p(0, .4), H, l(0, 1, 1, 0)], 2], ['점선원-1', [p(0, 3), H, c(0, -3, 1)], N], ['점원원-1', [p(0, 0), c(0, 0, 1), c(0, 0, 3)], N],
+  ['선선선-1', [H, W, l(3, 0, -1, 1)], 4], ['선선선-1', [H, l(0, 1, 1, 0), W], 2], ['선선선-1', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-1', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-2', [H, W, l(3, 0, -1, 2)], 6], ['선선선-2', [H, W, l(3, 0, -1, 1)], 5], ['선선선-2', [H, l(0, 1, 1, 0), W], 5], ['선선선-2', [H, l(-1, 0, 1, Math.sqrt(3)), l(1, 0, -1, Math.sqrt(3))], 3], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 2, 1, 0)], M], ['선선선-2', [H, W, l(0, 0, 1, 1)], M], ['선선선-2', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-3', [H, l(0, 1, 1, 0), W], N], ['선선선-3', [H, W, l(3, 0, -1, 1)], 1],
+  ['선원원-1', [H, c(0, 3, 1), c(0, -3, 1)], N], ['원원원-1', [c(0, 0, 1), c(0, 0, 2), c(0, 0, 3)], N], ['원원원-1', [c(0, 0, 1), c(5, 0, 1), c(0, 6, 1.5)], 8],
+]) {
+  const o = G.byId[id], r = G.evaluate(o, G.canon(name(os)), v || {}), got = r.bad ? r.bad.kind : r.slots.filter(Boolean).length;
+  ok(got === want, `특수 ${id} ${JSON.stringify(v || '')}: ${got} (기대 ${want}) ${r.bad ? r.bad.msg : ''}`);
+}
+/* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
+let jump = 0, tot = 0;
+for (const o of G.ops.filter(o => o.kinds.length > 1)) for (let t = 0; t < 60; t++) {
+  const os = name([...o.kinds].map(k => mk[k]())), v = vals(o), f = x => { const e = 1e-6; return x.t === 'S' ? { ...x, x1: x.x1 + e } : { ...x, x: x.x + e }; };
+  const a = G.evaluate(o, os, v), b = G.evaluate(o, os.map(f), v);
+  a.slots.forEach((g, i) => { const h = b.slots[i]; if (!g || g.t === 'T' || g.t === 'L' || g.r > 50) return; tot++; if (!h || hypot((g.x ?? g.x1) - (h.x ?? h.x1), (g.y ?? g.y1) - (h.y ?? h.y1)) > .05) jump++; });
+}
+ok(jump <= tot * .002, `자리 이어짐 ${jump}/${tot}`);
+console.log(`검사 ${checks}건, 실패 ${bad}건, 자리 튐 ${jump}/${tot}`); process.exit(bad ? 1 : 0);

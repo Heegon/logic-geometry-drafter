@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>논리 작도기</title>
+<meta name="claude:search" content="교육용 2D 기하 작도기. 점, 선, 원을 최대 3개까지 고르면 그 조합으로 만들 수 있는 작도를 모두 그림과 함께 보여 주고, 만들 수 없는 것은 이유를 알려 준다. 왼쪽은 흰 작도판, 오른쪽은 후보 목록이다. 지오지브라 같은 동적 기하 도구.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#12161d);--ink:light-dark(#14213d,#eef1f6);--soft:light-dark(#5a6478,#a3adbf);--line:light-dark(#d8dde6,#323a48);--grid:light-dark(#edf0f5,#1d232d);--head:light-dark(#1e3a8a,#1b2c5c);--sel:light-dark(#ffcf33,#c99700);--new:light-dark(#d6361f,#ff7a63);--pick:light-dark(#fff4cc,#3b3110)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 390px;overflow:hidden}
+header{grid-column:1/-1;background:var(--head);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:6px 16px}
+h1{font-size:20px;line-height:1.1;margin:0 12px 0 0;font-weight:700}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border:0;border-radius:8px;background:none;padding:0 12px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--sel);outline-offset:-3px}
+header button:hover:not(:disabled){background:#ffffff26}
+header button[aria-pressed=true]{background:#fff;color:#1e3a8a;font-weight:500}
+.gap{flex:1}
+#stage{position:relative;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default}
+#cv.pt{cursor:crosshair}
+#cv text{font-weight:500;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+#tip{position:absolute;left:16px;bottom:16px;right:90px;pointer-events:none}
+#tip span{display:inline-block;background:var(--ink);color:var(--bg);border-radius:8px;padding:8px 14px}
+#zoom{position:absolute;right:12px;bottom:12px;display:grid;gap:4px}
+#zoom button{background:var(--bg);border:1px solid var(--line);width:44px;padding:0;font-size:20px}
+aside{border-left:1px solid var(--line);overflow-y:auto;overscroll-behavior:contain;background:var(--bg)}
+.pad{padding:14px 16px}
+#sel{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+#sel p{margin:0;color:var(--soft)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--pick);border-radius:22px;padding:0 14px;min-height:44px;font-weight:500}
+h2{font-size:18px;line-height:1.3;margin:0;padding:18px 16px 6px}
+h2 small{font-weight:400;font-size:14px;color:var(--soft)}
+.op{border-bottom:1px solid var(--line)}
+.op>button{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;text-align:left;border-radius:0;padding:8px 16px;min-height:80px}
+.op>button:hover,.op.open>button{background:var(--pick)}
+.op svg{width:64px;height:64px;border-radius:6px;background:var(--bg);border:1px solid var(--line)}
+.op b{font-weight:500;display:block;line-height:1.35}
+.op i{font-style:normal;color:var(--soft);font-size:14px;line-height:1.4;display:block}
+.op em{font-style:normal;color:var(--soft);font-size:14px;white-space:nowrap}
+.no b{color:var(--soft)}.no i{color:var(--ink)}
+.no svg{display:none}.no>button{grid-template-columns:minmax(0,1fr);min-height:60px}
+.kind{color:var(--new);font-weight:500}
+.more{padding:4px 16px 16px;background:var(--pick)}
+.fields{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+label{display:grid;font-size:14px;gap:2px}
+input{width:96px;min-height:44px;font-size:16px;border:1px solid var(--soft);border-radius:8px;padding:0 10px;background:var(--bg)}
+.go{background:var(--head);color:#fff;font-weight:500}
+.alt{background:var(--bg);border:1px solid var(--soft)}
+.alt[aria-pressed=true]{background:var(--sel);color:#14213d}
+.more p{margin:8px 0 0;font-size:14px}
+.outs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.steps{list-style:none;margin:0;padding:0 0 32px}
+.steps button{width:100%;text-align:left;border-radius:0;display:flex;gap:10px;align-items:center;padding:4px 16px}
+.steps button:hover{background:var(--grid)}
+.steps .on{background:var(--pick)}
+.steps b{font-weight:500;flex:none}.steps span{color:var(--soft);font-size:14px;overflow-wrap:anywhere}
+.steps .hid{opacity:.5}
+.start{padding:0 16px 8px;max-width:60ch}.start li{margin-bottom:6px}.start ul{padding-left:20px;margin:6px 0}
+@media(max-width:820px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}header{padding:4px 8px;gap:2px}h1{width:100%;margin:4px 8px 0;font-size:18px}header button{padding:0 9px;font-size:15px}.gap,#zin,#zout{display:none}}
+</style></head><body>
+<header><h1>논리 작도기</h1>
+<button id="mSel" aria-pressed="true">고르기</button><button id="mPt" aria-pressed="false">점 찍기</button>
+<span class="gap"></span>
+<button id="undo">취소</button><button id="redo">다시</button><button id="del">삭제</button><button id="hide">숨기기</button><button id="showAll">모두 보이기</button><button id="grid" aria-pressed="true">격자</button><button id="clear">새로</button></header>
+<main id="stage"><svg id="cv" role="application" aria-label="작도판"></svg><div id="tip" role="status"></div>
+<div id="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button><button id="fit" aria-label="화면에 맞추기" title="화면에 맞추기">⤢</button></div></main>
+<aside aria-label="후보와 작도 순서"><div id="sel" class="pad"></div><div id="list"></div><div id="hist"></div></aside>
+<script src="geo.js"></script><script src="app.js"></script>
+</body></html>
