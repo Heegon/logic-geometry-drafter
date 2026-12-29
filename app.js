@@ -10,6 +10,7 @@ const VER = 2;
 let doc = [], nextId = 1, raw = new Map(), geo = new Map(), sel = [], open = null, mode = 'sel', vals = {}, pickLen = null;
 let opts = { grid: true, snap: true, gsnap: false, keep: true };
 let undo = [], redo = [], view = { x: 0, y: 0, k: 42 }, tipT, flash = [], hover = null, cands = [], hot = [], mark = null, T = null, live = null;
+let typed = null, tyAt = 0, tyOne = -1, ty = null; /* 치고 있는 글자, 지금 보는 뜻, 그 안의 하나(-1은 모두), 풀이 */
 
 /* 다듬은 구간은 나중에 만든 도형을 기준으로 삼을 수도 있어서, 값이 멈출 때까지 다시 계산한다 */
 const calc = () => {
@@ -56,7 +57,7 @@ const specs = o => o.full ? [null, null] : o.rng || [{ d: 0 }, { d: 1 }];
 const save = () => { try { localStorage.setItem('logic-geo-1', JSON.stringify(state())); } catch {} };
 const state = () => ({ ver: VER, doc, nextId, view, opts });
 const snap = () => { undo.push(JSON.stringify([doc, nextId])); if (undo.length > 200) undo.shift(); redo = []; };
-const go = (from, to) => { if (!from.length) return; $('tip').innerHTML = ''; to.push(JSON.stringify([doc, nextId])); [doc, nextId] = JSON.parse(from.pop()); sel = []; open = null; pickLen = null; live = null; if (T) reset(); all(); };
+const go = (from, to) => { if (!from.length) return; $('tip').innerHTML = ''; typed = null; to.push(JSON.stringify([doc, nextId])); [doc, nextId] = JSON.parse(from.pop()); sel = []; open = null; pickLen = null; live = null; if (T) reset(); all(); };
 
 const naming = t => {
   const used = new Set(doc.map(o => o.name));
@@ -74,8 +75,8 @@ const names = ids => ids.map(i => geo.has(i) ? G.nm(geo.get(i)) : '').filter(Boo
 const addEnds = id => { calc(); const g = raw.get(id); if (!g || g.t !== 'S') return; G.ends(g).forEach((p, k) => { if (!existing(p)) { add({ op: 'end', par: [id], slot: k }, 'P'); calc(); } }); };
 
 /* 후보에서 고른 자리들을 실제 객체로 만든다 */
-const make = (op, slots, full) => {
-  const objs = selObjs(), v = { ...vals[op.id] }, r = G.evaluate(op, objs, real(v) || {}), ids = [], had = [];
+const make = (op, slots, full, given) => {
+  const objs = selObjs(), v = { ...(given || vals[op.id]) }, r = G.evaluate(op, objs, real(v) || {}), ids = [], had = [];
   if (r.bad) return;
   snap();
   for (const i of slots) {
@@ -87,11 +88,20 @@ const make = (op, slots, full) => {
       ids.push(id); addEnds(id);
     }
   }
-  calc(); sel = []; open = null;
+  calc(); sel = []; open = null; typed = null;
   if (!ids.length) { if (!full) undo.pop(); blink(had); say('이미 그려져 있어요: ' + names(had)); }
   else { blink(ids); say('만들었어요: ' + names(ids)); }
   all();
 };
+
+/* 친 숫자의 뜻 하나를 만든다 */
+const makeTyped = (w, slots, full) => {
+  if (!w.xy) return make(w.op, slots, full, w.v);
+  const n = doc.length; snap(); const { x, y } = w.slots[0], id = place({ p: G.P(x, y) });
+  if (doc.length === n) undo.pop(); sel = []; typed = null; blink([id]); say(doc.length === n ? '이미 점이 있는 자리예요.' : '만들었어요: ' + names([id])); all();
+};
+const take = (c, full) => c.w ? makeTyped(c.w, [c.slot], full) : make(c.op, [c.slot], full);
+const slotsOf = w => w.slots.map((g, i) => g ? i : -1).filter(i => i >= 0);
 
 const selObjs = () => G.canon(sel.map(i => geo.get(i)).filter(Boolean).map(G.asSeen));
 const toggle = id => {
@@ -116,7 +126,12 @@ const stretch = ids => {
 
 /* ───── 작도판에 보일 모든 후보 ───── */
 const findCands = () => {
-  cands = [];
+  cands = []; ty = null;
+  if (typed != null) {
+    const objs = selObjs(); ty = G.typed(objs, typed); tyAt = Math.min(tyAt, Math.max(0, ty.list.length - 1));
+    ty.list.forEach((w, at) => slotsOf(w).forEach((slot, k) => { const g0 = w.slots[slot]; cands.push({ w, at, k, op: w.op, slot, g: w.op ? G.dress(w.op, objs, g0) : g0, title: w.name + (g0.lab ? ` · ${g0.lab}` : '') }); }));
+    return;
+  }
   if (mode !== 'sel' || !sel.length || pickLen) return;
   const objs = selObjs(), list = open ? [G.byId[open]] : G.opsFor(objs).filter(o => !o.input.length);
   for (const op of list) {
@@ -199,10 +214,10 @@ const cur = () => {
 const draw = () => {
   let s = opts.grid ? drawGrid() : '';
   const c = cur(), bad = c && c.r.bad ? c.r.bad.who : [], on = T ? [...T.tg, ...T.rf] : sel;
-  const ord = [...visible()].sort((a, b) => (geo.get(a.id).t === 'P') - (geo.get(b.id).t === 'P')), aux = !open && cands.length;
+  const ord = [...visible()].sort((a, b) => (geo.get(a.id).t === 'P') - (geo.get(b.id).t === 'P')), aux = !open && cands.length, now = x => typed != null && x.at === tyAt && (tyOne < 0 || x.k === tyOne);
   for (const o of ord) if (on.includes(o.id)) s += big(geo.get(o.id), 'fill="none" stroke="var(--sel)" stroke-width="11" stroke-linecap="round" style="color:var(--sel)"', 8);
   /* 선 후보는 그린 것 아래에, 점 후보는 위에 */
-  const cand = (x, i) => { const h = hot.includes(i), str = open || h; return `<g class="cand" data-c="${i}" style="color:var(--new)" opacity="${str ? 1 : .42}">` + big(x.g, `fill="none" stroke="var(--new)" stroke-width="${h ? 3.5 : open ? 2.5 : 1.5}" stroke-dasharray="${x.g.t === 'P' ? 'none' : '7 5'}"`, h ? 7 : open ? 6 : 4.5) + '</g>'; };
+  const cand = (x, i) => { const h = hot.includes(i), str = open || h || now(x); return `<g class="cand" data-c="${i}" style="color:var(--new)" opacity="${str ? 1 : .42}">` + big(x.g, `fill="none" stroke="var(--new)" stroke-width="${h ? 3.5 : open || now(x) ? 2.5 : 1.5}" stroke-dasharray="${x.g.t === 'P' ? 'none' : '7 5'}"`, h ? 7 : open ? 6 : 4.5) + '</g>'; };
   if (aux) cands.forEach((x, i) => { if (x.g.t !== 'P' && !hot.includes(i)) s += cand(x, i); });
   for (const o of ord) {
     const g = geo.get(o.id), hi = flash.includes(o.id) || bad.includes(o.id), col = hi ? 'var(--new)' : 'var(--ink)', free = o.op === 'free' || o.op === 'on';
@@ -215,6 +230,7 @@ const draw = () => {
     cands.forEach((x, i) => { if (!hot.includes(i)) s += cand(x, i); });
     if (cands.length > 1) cands.forEach((q, i) => { const [x, y] = badge(q.g, i + 1); s += `<circle cx="${x}" cy="${y}" r="13" fill="var(--new)"/><text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" style="stroke:none;fill:var(--bg)">${i + 1}</text>`; });
   }
+  if (typed != null) { const mine = cands.filter(x => x.at === tyAt); if (mine.length > 1) mine.forEach(x => { if (tyOne >= 0 && x.k !== tyOne) return; const [a, b] = badge(x.g, x.k + 1); s += `<circle cx="${a}" cy="${b}" r="13" fill="var(--new)"/><text x="${a}" y="${b + 5}" text-anchor="middle" font-size="14" style="stroke:none;fill:var(--bg)">${x.k + 1}</text>`; }); }
   if (mark) { const x = X(mark.p.x), y = Y(mark.p.y); s += `<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="var(--new)" stroke-width="2"/><text x="${x + 14}" y="${y + 22}" fill="var(--new)" font-size="14">${esc(mark.kind)}</text>`; }
   if (hot.length && hot.xy) { const right = hot.xy[0] > W() - 260; s += `<text x="${hot.xy[0] + (right ? -14 : 16)}" y="${Math.max(18, hot.xy[1] - 14)}" text-anchor="${right ? 'end' : 'start'}" fill="var(--new)" font-size="15">${esc(cands[hot[0]] ? cands[hot[0]].title : '')}${hot.length > 1 ? ` 외 ${hot.length - 1}개` : ''}</text>`; }
   cv.innerHTML = s;
@@ -241,9 +257,10 @@ const defs = op => { vals[op.id] ||= Object.fromEntries(op.input.map(f => [f.key
 const panel = () => {
   if (T) return toolPanel();
   const objs = selObjs(), curves = objs.filter(g => g.t !== 'P');
-  $('sel').innerHTML = objs.length ? `<div class="chips">${objs.map(g => `<button class="chip" data-un="${g.id}" aria-label="${esc(G.nm(g))} 고르기 취소">${esc(G.nm(g))}${esc(info(g))} ✕</button>`).join('')}</div>${curves.length ? `<button class="alt wide" id="stretch">${curves.every(g => byId(g.id).full) ? '선분·호로 줄이기' : '직선·원으로 늘리기'}</button>` : ''}` : '<p>점, 선, 원을 3개까지 골라 보세요.</p>';
+  $('sel').innerHTML = objs.length ? `<div class="chips">${objs.map(g => `<button class="chip" data-un="${g.id}" aria-label="${esc(G.nm(g))} 고르기 취소">${esc(G.nm(g))}${esc(info(g))} ✕</button>`).join('')}</div>${typed == null && G.opsFor(objs).some(o => o.input.length === 1) ? '<button class="alt wide" id="type">숫자 치기</button> ' : ''}${curves.length ? `<button class="alt wide" id="stretch">${curves.every(g => byId(g.id).full) ? '선분·호로 줄이기' : '직선·원으로 늘리기'}</button>` : ''}` : '<p>점, 선, 원을 3개까지 골라 보세요.</p>';
+  if (typed != null) return typedPanel(objs);
   if (!objs.length) {
-    $('list').innerHTML = `<h2>시작하기</h2><div class="start"><ul><li>‘점 찍기’를 누르고 작도판을 누르면 점이 생겨요. 스냅을 켜 두면 교점, 중점, 중심, 선 위에 붙어요.</li><li>‘고르기’에서 객체를 누르면 만들 수 있는 것이 모두 보조선으로 나타나요. 원하는 보조선이나 점을 누르면 그려져요. 고르는 순서는 상관없어요.</li><li>선은 선분, 원은 호로 생겨요. 우클릭하거나 길게 누르면 무한한 직선과 완전한 원으로 바뀌어요.</li><li>속이 찬 점은 끌어서 움직일 수 있고, 그 점으로 만든 것도 함께 움직여요.</li></ul></div>`;
+    $('list').innerHTML = `<h2>시작하기</h2><div class="start"><ul><li>‘점 찍기’를 누르고 작도판을 누르면 점이 생겨요. 스냅을 켜 두면 교점, 중점, 중심, 선 위에 붙어요.</li><li>‘고르기’에서 객체를 누르면 만들 수 있는 것이 모두 보조선으로 나타나요. 원하는 보조선이나 점을 누르면 그려져요. 고르는 순서는 상관없어요.</li><li>고른 다음 키보드로 숫자를 치면 그 숫자로 만들 수 있는 것이 모두 나타나요. 3,5처럼 치면 그 좌표에 점이 생겨요.</li><li>선은 선분, 원은 호로 생겨요. 우클릭하거나 길게 누르면 무한한 직선과 완전한 원으로 바뀌어요.</li><li>속이 찬 점은 끌어서 움직일 수 있고, 그 점으로 만든 것도 함께 움직여요.</li></ul></div>`;
     return;
   }
   const A = [], B = [], Z = [];
@@ -258,6 +275,44 @@ const panel = () => {
     return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
   };
   $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '');
+};
+const typedPanel = objs => {
+  $('list').innerHTML = (ty.list.length ? `<h2>‘${esc(typed)}’의 뜻 <small>${ty.list.length}가지</small></h2>` : '') + ty.list.map((w, i) => {
+    const gs = cands.filter(c => c.at === i).map(c => c.g), on = i === tyAt, is = slotsOf(w);
+    return `<div class="op${on ? ' open' : ''}"><button data-ty="${i}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(w.name)}</b></span><em>${gs.length}개</em></button>${on ? `<div class="more"><div class="outs">${is.length > 1 ? is.map((s, k) => `<button class="alt" data-tm="${s}" aria-pressed="${tyOne === k}">${k + 1}${w.slots[s].lab ? ' · ' + esc(w.slots[s].lab) : ''}</button>`).join('') : ''}<button class="go" data-tm="all">${is.length > 1 ? '모두 만들기' : '만들기'}</button></div></div>` : ''}</div>`;
+  }).join('') + (ty.no.length ? `<h2>이 숫자로는 안 되는 것 <small>${ty.no.length}가지</small></h2>${ty.no.map(n => `<div class="op no"><button tabindex="-1"><span><b>${esc(n.name)}</b><i><span class="kind">${esc(n.kind)}</span> ${esc(n.msg)}</i></span></button></div>`).join('')}` : '') + (ty.msg ? `<div class="start"><p>${esc(ty.msg)}</p></div>` : '');
+};
+/* 작도판 위의 숫자 칸 */
+const typeBox = () => {
+  const on = typed != null; $('typing').hidden = !on; if (!on) { if (document.activeElement === $('num')) $('num').blur(); return; }
+  if ($('num').value !== typed) $('num').value = typed;
+  const w = ty.list[tyAt], many = w && slotsOf(w).length > 1;
+  $('mean').innerHTML = w ? `<b>${esc(w.name)}${tyOne >= 0 && many ? ` · ${tyOne + 1}번` : ''}</b><small>Enter 만들기${ty.list.length > 1 ? ' · Tab 다른 뜻' : ''}${many ? ' · ↑↓ 하나만' : ''} · Esc 닫기</small>` : `<b>${esc(ty.msg || (ty.no[0] && ty.no[0].msg) || '')}</b>`;
+};
+const setTyped = t => { typed = t; tyAt = 0; tyOne = -1; open = null; pickLen = null; hot = []; mark = null; all(); if (t != null) { aside.scrollTop = 0; $('num').focus({ preventScroll: true }); } };
+const step = (d, one) => {
+  if (!ty.list.length) return; const n = slotsOf(ty.list[tyAt]).length;
+  if (one) { if (n > 1) tyOne = (tyOne + 1 + d + n + 1) % (n + 1) - 1; } else { tyAt = (tyAt + d + ty.list.length) % ty.list.length; tyOne = -1; }
+  hot = []; panel(); typeBox(); draw(); const r = $('list').querySelector('.op.open'); if (r) r.scrollIntoView({ block: 'nearest' });
+};
+const enter = () => { const w = ty.list[tyAt]; if (!w) return; const is = slotsOf(w); makeTyped(w, tyOne >= 0 ? [is[tyOne]] : is); };
+/* 숫자 치기에 쓰는 키면 처리하고 true. 한글 상태의 ㄱ도 r로 본다 */
+const typeKey = e => {
+  if (T || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false;
+  const el = e.target, mine = el === $('num'), btn = el.tagName === 'BUTTON';
+  if (el.tagName === 'INPUT' && !mine) return false;
+  if (typed == null || !mine) {
+    const ch = /^[0-9.\-/]$/.test(e.key) || (typed != null && /^[,r]$/.test(e.key)) ? e.key : e.code === 'KeyR' && !e.shiftKey && sel.length ? 'r' : '';
+    if (ch) { setTyped((typed ?? '') + ch); return true; }
+    if (typed == null) return false;
+    if (e.key === 'Backspace') { setTyped(typed.slice(0, -1)); return true; }
+  }
+  if (e.key === 'Escape') { if (!$('pick').hidden) return false; setTyped(null); return true; }
+  if (btn) return false;
+  if (e.key === 'Enter') { enter(); return true; }
+  if (e.key === 'Tab' && ty.list.length > 1) { step(e.shiftKey ? -1 : 1); return true; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { step(e.key === 'ArrowDown' ? 1 : -1, true); return true; }
+  return false;
 };
 const more = (op, r, gs) => {
   const v = vals[op.id]; let h = '';
@@ -289,7 +344,7 @@ const bar = () => {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('hide').disabled = !sel.length; $('showAll').disabled = !doc.some(o => o.hid); $('clear').disabled = !doc.length;
   cv.classList.toggle('pt', mode === 'pt');
 };
-const all = () => { calc(); sel = sel.filter(i => geo.has(i)); hot = []; shut(); findCands(); panel(); hist(); bar(); draw(); save(); };
+const all = () => { calc(); sel = sel.filter(i => geo.has(i)); hot = []; shut(); findCands(); panel(); typeBox(); hist(); bar(); draw(); save(); };
 
 /* ───── 스냅: 점 → 끝점·중점·중심·교점 → 선 위 → 격자 ───── */
 const curveDist = (g, p) => {
@@ -496,18 +551,18 @@ const hitCands = (px, py, touch, pts) => { const p = inv(px, py), tol = (touch ?
 const under = (px, py, touch) => {
   const P = hit(px, py, touch, 'P'); if (P) return { id: P };
   const cp = hitCands(px, py, touch, true); if (cp.length) return { c: cp };
-  const cc = hitCands(px, py, touch, false); if (open && cc.length) return { c: cc };
+  const cc = hitCands(px, py, touch, false); if ((open || typed != null) && cc.length) return { c: cc };
   const id = hit(px, py, touch, 'X'); if (id) return { id };
   return cc.length ? { c: cc } : {};
 };
 const shut = () => { $('pick').hidden = true; };
 const choose = (is, x, y, full) => {
-  if (is.length === 1) return make(cands[is[0]].op, [cands[is[0]].slot], full);
+  if (is.length === 1) return take(cands[is[0]], full);
   const b = $('pick'); b.innerHTML = `<p>이 자리에 후보가 ${is.length}개 있어요</p>` + is.map(i => `<button data-ci="${i}">${esc(cands[i].title)}</button>`).join(''); b.hidden = false; b.dataset.full = full ? 1 : '';
   b.style.left = Math.max(4, Math.min(x + 10, W() - 256)) + 'px'; b.style.top = Math.max(4, Math.min(y + 10, H() - b.offsetHeight - 6)) + 'px';
   hot = is; hot.xy = null; draw();
 };
-$('pick').addEventListener('click', e => { const b = e.target.closest('[data-ci]'); if (b) { const c = cands[+b.dataset.ci]; shut(); make(c.op, [c.slot], !!$('pick').dataset.full); } });
+$('pick').addEventListener('click', e => { const b = e.target.closest('[data-ci]'); if (b) { const c = cands[+b.dataset.ci]; shut(); take(c, !!$('pick').dataset.full); } });
 const glow = e => { const b = e.target.closest('[data-ci]'); if (b) { hot = [+b.dataset.ci]; draw(); } };
 $('pick').addEventListener('pointerover', glow); $('pick').addEventListener('focusin', glow);
 
@@ -565,12 +620,13 @@ const up = e => {
   if (mode === 'pt') {
     const q = snapAt(g.x, g.y, g.touch), n = doc.length; snap(); const id = place(q); mark = null;
     if (doc.length === n) { undo.pop(); return say('이미 점이 있는 자리예요.'); }
-    blink([id], 700); return all();
+    blink([id], 700); typed = null; return all();
   }
   if (T) return onEdit(g.u.id || null, p, snapAt(g.x, g.y, g.touch), g.shift);
   if (g.u.c && !pickLen) return choose(g.u.c, g.x, g.y);
   if (g.u.id) return toggle(g.u.id);
   if (pickLen) { pickLen = null; return all(); }
+  if (typed != null) return setTyped(null);
   if (open) { open = null; return all(); }
   if (sel.length) { sel = []; all(); }
 };
@@ -586,11 +642,11 @@ const fit = () => {
 };
 
 /* ───── 버튼 ───── */
-const leave = m => { mode = m; T = null; live = null; mark = null; sel = []; open = null; pickLen = null; all(); };
+const leave = m => { mode = m; typed = null; T = null; live = null; mark = null; sel = []; open = null; pickLen = null; all(); };
 $('mSel').onclick = () => { if (mode !== 'sel') leave('sel'); }; $('mPt').onclick = () => leave('pt');
-$('ed').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (!b) return; const id = b.dataset.tool; live = null; if (id === 'del' && !T && sel.length) return remove(); startTool(id); all(); });
+$('ed').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (!b) return; const id = b.dataset.tool; live = null; if (id === 'del' && !T && sel.length) return remove(); typed = null; startTool(id); all(); });
 $('undo').onclick = () => go(undo, redo); $('redo').onclick = () => go(redo, undo);
-$('hide').onclick = () => { snap(); doc.forEach(o => { if (sel.includes(o.id)) o.hid = true; }); sel = []; open = null; all(); };
+$('hide').onclick = () => { snap(); doc.forEach(o => { if (sel.includes(o.id)) o.hid = true; }); sel = []; open = null; typed = null; all(); };
 $('showAll').onclick = () => { snap(); doc.forEach(o => delete o.hid); all(); };
 for (const k of ['grid', 'snap', 'gsnap']) $(k).onclick = () => { opts[k] = !opts[k]; bar(); draw(); save(); };
 $('clear').onclick = () => { snap(); doc = []; leave('sel'); fit(); say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
@@ -600,6 +656,9 @@ aside.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (b.id === 'multi') { T.multi = !T.multi; return panel(); } if (b.id === 'next') { T.next = true; return all(); } if (b.id === 'keep') { opts.keep = !opts.keep; save(); return panel(); }
   if (b.id === 'run') return runNums(); if (b.id === 'other') return other(); if (b.id === 'quit') return leave('sel'); if (b.id === 'stretch') return stretch(sel);
+  if (b.id === 'type') return setTyped('');
+  if (d.ty) { const i = +d.ty; if (i !== tyAt) step(i - tyAt); return; }
+  if (d.tm) { const w = ty.list[tyAt]; return makeTyped(w, d.tm === 'all' ? slotsOf(w) : [+d.tm]); }
   if (d.un) return toggle(+d.un);
   if (d.step) {
     const id = +d.step, o = byId(id); if (!geo.has(id)) return say('지금 위치에서는 만들 수 없는 객체예요.');
@@ -627,7 +686,9 @@ aside.addEventListener('input', e => {
   const { op, r } = cur(); $('outs').innerHTML = outs(r, r.bad ? [] : r.slots.filter(Boolean)); findCands(); draw();
 });
 aside.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.dataset.n) return runNums(); if (e.target.dataset.f) { const b = $('outs').querySelector('.go'); if (b) b.click(); } });
+$('num').addEventListener('input', e => { typed = e.target.value; tyAt = 0; tyOne = -1; hot = []; findCands(); panel(); typeBox(); draw(); aside.scrollTop = 0; });
 addEventListener('keydown', e => {
+  if (typeKey(e)) return e.preventDefault();
   if (e.target.tagName === 'INPUT') return;
   const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase();
   if (z === 'z') { e.preventDefault(); e.shiftKey ? go(redo, undo) : go(undo, redo); } else if (z === 'y') { e.preventDefault(); go(redo, undo); }

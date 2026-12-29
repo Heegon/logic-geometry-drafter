@@ -117,6 +117,16 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   const ar = { ...k0, arc: [.2, 1] };
   for (const [v, rf] of [[{ k: 't', x: 1, y: 2 }, []], [{ k: 'r', a: 50 }, [p(1, 1)]], [{ k: 'm' }, [l(1, 0, 1, 2)]], [{ k: 'h' }, [p(1, 1)]]]) { const g = G.xform(ar, rf, v), z = G.xform(G.at1(ar, .7), rf, v), y = G.xform(G.at1(ar, 1.4), rf, v); ok(abs(g.arc[1] - 1) < 1e-9 && G.within(g, z) && !G.within(g, y), v.k + ' 호도 함께 옮김'); }
 }
+/* 키보드로 친 숫자 */
+{
+  const x = [{ ...s(-3, 0, 3, 0), id: 1, name: 'a' }, { ...s(0, -2, 1, 2), id: 2, name: 'b' }], par = [x[0], { ...s(-3, 2, 3, 2), id: 3, name: 'c' }], ids = (o, t) => G.typed(o, t).list.map(w => w.op ? w.op.id : 'xy').join(), R = '선선-6,선선-7', all = '선선-5,' + R;
+  for (const [t, want] of [['2', all], ['2.', R], ['2.0', R], ['2.5', R], ['.5', R], ['1', R], ['/3', '선선-5'], ['/2.5', ''], ['r3', R], ['ㄱ3', R], ['R3', R], ['r3.', R], ['3,5', 'xy'], ['-3.5, 2', 'xy'], ['3,', ''], ['-', ''], ['', ''], ['abc', ''], ['1.2.3', ''], ['-2', ''], ['0', ''], ['/', '']]) ok(ids(x, t) === want, `두 선에서 '${t}' → ${ids(x, t)}`);
+  for (const t of ['2.5', '/1', '-2', '0', '3,', 'abc', '/99', '2.']) { const q = G.typed(x, t); ok(q.msg || q.no.length, `'${t}' 이유 있음`); }
+  ok(G.typed(x, '3').list[0].name === '두 선 사이를 3등분하는 선' && G.typed(x, '3').list[0].slots.filter(Boolean).length === 4, '3등분선 4개');
+  ok(ids(par, '3') === '선선-5' && ids(par, '1') === '' && G.typed(par, '1.').no.some(n => n.kind === '무수히 많음') && ids(par, '2') === '선선-5' && G.typed(par, '3').list[0].slots.filter(Boolean).length === 2, '평행한 두 선: 등분은 간격, 접하는 원은 간격의 절반이면 무수히 많음');
+  ok(ids([], '3') === '' && G.typed([], '3').msg && ids([], '3,5') === 'xy', '고른 것이 없으면 좌표만'); ok(ids(x, '2') === ids(G.canon([x[1], x[0]]), '2'), '순서 무관');
+  const pl = [{ ...p(1, 2), id: 1, name: 'A' }, { ...l(0, 0, 1, 0), id: 2, name: 'a' }]; ok(ids(pl, '2.5').includes('점선-8') && !ids(pl, 'r2.5').includes('점선-8'), '각도는 소수도 되고 r에서는 빠짐');
+}
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;
 for (const o of G.ops.filter(o => o.kinds.length > 1)) for (let t = 0; t < 60; t++) {
