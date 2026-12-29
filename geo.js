@@ -410,6 +410,36 @@ const Geo = (() => {
     const w = o.why && o.why(objs, v);
     return { raw, ...(w ? fail(...w) : self ? fail('이미 있음', '결과가 고른 것과 똑같아요.') : fail('없음', FIT)) };
   };
+  /* ───── 키보드로 친 숫자 ─────
+     3,5 좌표 · /3 등분 · r3 반지름이나 거리 · 2.나 2.5처럼 소수점이 있으면 실수라서 등분은 아님 · 3 가능한 뜻 모두 */
+  const read = text => {
+    const t = text.replace(/\s/g, '').replace(/−/g, '-').replace(/^[Rㄱ]/, 'r'), num = '-?(?:\\d+\\.?\\d*|\\.\\d+)', is = r => new RegExp(`^${r}$`).exec(t);
+    let m;
+    if (m = is(`(${num}),(${num})`)) return { k: 'xy', x: +m[1], y: +m[2] };
+    if (m = is(`/(${num})`)) return { k: 'n', v: +m[1], real: m[1].includes('.') };
+    if (m = is(`r(${num})`)) return { k: 'r', v: +m[1] };
+    if (m = is(`(${num})`)) return { k: 'num', v: +m[1], real: t.includes('.') };
+    if (/^(|-|\.|-\.|r|r-|r\.|\/)$/.test(t) || is(`${num},(-|\\.|-\\.)?`)) return { k: 'part' };
+    return { k: 'bad' };
+  };
+  /* 친 숫자의 가능한 뜻을 모두 찾는다. list: 만들 수 있는 뜻, no: 안 되는 뜻과 이유 */
+  const typed = (objs, text) => {
+    const q = read(text), out = { q, list: [], no: [], msg: '' };
+    if (q.k === 'part') out.msg = /,/.test(text) ? '쉼표 뒤에 y좌표를 이어서 치세요.' : '숫자를 이어서 치세요.';
+    else if (q.k === 'bad') out.msg = '3, 2.5, /3, r3, 좌표 3,5처럼 치세요.';
+    else if (q.k === 'xy') out.list.push({ xy: true, name: `점 (${q.x}, ${q.y})`, slots: [P(q.x, q.y)] });
+    if (out.msg || q.k === 'xy') return out;
+    const ops = objs.length ? opsFor(objs).filter(o => o.input.length === 1) : [];
+    for (const op of ops) {
+      const f = op.input[0]; if (q.k === 'n' && !f.int || q.k === 'r' && !f.len) continue;
+      const name = f.int ? op.name.replace('n등분', `${q.v}등분`) : `${op.name} · ${f.label.replace('(°)', '')} ${q.v}${/°/.test(f.label) ? '°' : ''}`;
+      if (f.int && q.real) { out.no.push({ name: op.name, kind: '조건이 안 맞음', msg: '소수점이 있으면 실수로 보아서, 등분하는 개수가 될 수 없어요.' }); continue; }
+      const v = { [f.key]: q.v }, r = evaluate(op, objs, v);
+      if (r.bad) out.no.push({ name, kind: r.bad.kind, msg: r.bad.msg }); else out.list.push({ op, v, name, slots: r.slots });
+    }
+    if (!out.list.length && !out.no.length) out.msg = !objs.length ? '객체를 먼저 고르거나, 점의 좌표를 3,5처럼 치세요.' : q.k === 'n' ? '고른 것에는 등분할 수 있는 것이 없어요.' : q.k === 'r' ? '고른 것에는 반지름이나 거리로 만드는 것이 없어요.' : '고른 것에는 숫자로 만드는 것이 없어요. 점의 좌표는 3,5처럼 치세요.';
+    return out;
+  };
   /* ───── 보이는 구간 ───── */
   const par1 = (g, p) => { if (g.t === 'C') return atan2(p.y - g.y, p.x - g.x); const l = li(g); return (p.x - l.x) * l.dx + (p.y - l.y) * l.dy; };
   const at1 = (g, t) => { if (g.t === 'C') return P(g.x + g.r * cos(t), g.y + g.r * sin(t)); const l = li(g); return P(l.x + t * l.dx, l.y + t * l.dy); };
@@ -547,6 +577,6 @@ const Geo = (() => {
     if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
     return h;
   };
-  return { dress, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  return { dress, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;

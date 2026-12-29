@@ -65,6 +65,8 @@ input{width:96px;min-height:44px;font-size:16px;border:1px solid var(--soft);bor
 #pick{position:absolute;z-index:3;background:var(--bg);border:1px solid var(--soft);border-radius:10px;max-height:min(300px,80%);overflow-y:auto;width:250px;box-shadow:0 6px 20px #0003}
 #pick p{margin:0;padding:8px 14px 2px;font-size:14px;color:var(--soft)}
 #pick button{display:block;width:100%;text-align:left;border-radius:0;line-height:1.35;padding:8px 14px}#pick button:hover,#pick button:focus-visible{background:var(--pick)}
+#typing{position:absolute;z-index:2;left:12px;top:12px;max-width:calc(100% - 24px);display:flex;gap:12px;align-items:center;background:var(--bg);border:1px solid var(--soft);border-radius:10px;padding:8px 14px 8px 8px;box-shadow:0 6px 20px #0003}#typing[hidden]{display:none}
+#num{width:110px;flex:none;font-size:20px}#mean{margin:0;line-height:1.35}#mean b{font-weight:500;display:block}#mean small{font-size:14px;color:var(--soft)}
 #sel h2{padding:0 0 4px}
 .wide{margin-top:8px}
 @media(max-width:820px){body{grid-template:auto minmax(0,46fr) minmax(0,54fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}header{padding:2px 6px;grid-template-columns:minmax(0,1fr)}h1{position:absolute;clip-path:inset(50%)}#ed{grid-column:1}header button{padding:0 10px;font-size:15px}.gap,#zin,#zout{display:none}}
@@ -75,7 +77,9 @@ input{width:96px;min-height:44px;font-size:16px;border:1px solid var(--soft);bor
 <button id="grid" aria-pressed="true" title="격자와 x축, y축, 숫자">격자</button><button id="snap" aria-pressed="true" title="점, 끝점, 중점, 중심, 교점, 선 위에 붙기">스냅</button><button id="gsnap" aria-pressed="false" title="붙을 곳이 없을 때 격자에 붙기">격자 스냅</button></nav>
 <nav id="ed" aria-label="편집"><button data-tool="trimM">서로 다듬기</button><button data-tool="trim1">한쪽 다듬기</button><button data-tool="brk">끊기</button><button data-tool="join">합치기</button><button data-tool="move">이동</button><button data-tool="rotate">회전</button><button data-tool="mirror">대칭</button><button data-tool="del">삭제</button></nav></header>
 <main id="stage"><svg id="cv" role="application" aria-label="작도판"></svg><div id="tip" role="status"></div><div id="pick" hidden></div>
+<div id="typing" hidden><input id="num" aria-label="숫자" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="24"><p id="mean" role="status"></p></div>
 <div id="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button><button id="fit" aria-label="화면에 맞추기" title="화면에 맞추기">⤢</button></div></main>
 <aside aria-label="후보와 작도 순서"><div id="sel" class="pad"></div><div id="list"></div><div id="hist"></div></aside>
-<script src="geo.js"></script><script src="app.js"></script>
+<!-- 고칠 때마다 숫자를 올린다. 브라우저에 남은 옛 파일과 섞이지 않게 한다 -->
+<script src="geo.js?v=3"></script><script src="app.js?v=3"></script>
 </body></html>
