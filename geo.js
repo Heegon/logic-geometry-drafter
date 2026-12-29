@@ -1,4 +1,4 @@
-/* 작도 규칙: 만들기 86항목(확정표 107항목에 3항목을 더하고, 편집·우클릭·한 단계 더 작도하기가 대신하는 24항목을 뺀 것). 화면과 무관한 순수 계산만 담는다.
+/* 작도 규칙: 만들기 80항목(확정표 107항목에 4항목을 더하고, 편집·우클릭·후속 작도가 대신하는 31항목을 뺀 것). 화면과 무관한 순수 계산만 담는다.
    객체: {t:'P',x,y} 점 · {t:'L',x,y,dx,dy} 직선 · {t:'S',x1,y1,x2,y2} 선분 · {t:'C',x,y,r} 원 · {t:'T',s:[선분 셋]} 삼각형
    보이는 구간: 직선의 r:[t0,t1](끝을 임의로 정한 선), 원의 arc:[시작각, 벌어진 각](호), 선분의 full:true(직선으로 늘려 보임), seg(늘린 선의 원래 구간)
    양 끝이 보이는 선은 어떻게 만들었든 선분으로 다룬다(segOf).
@@ -187,7 +187,7 @@ const Geo = (() => {
     if (o.seg) return { ...o.seg, ...tag };
     return o.r && isFinite(o.r[0]) && isFinite(o.r[1]) ? { ...S(at1(o, o.r[0]), at1(o, o.r[1])), ...tag } : null;
   };
-  const nm = o => o.t === 'C' ? kindOf(o) + (o.name || '').replace(/^\D+/, '') : kindOf(o) + (o.name ? ' ' + o.name : '');
+  const nm = o => o.t === 'C' ? kindOf(o) + (/^원\d+$/.test(o.name || '') ? o.name.slice(1) : o.name ? ' ' + o.name : '') : kindOf(o) + (o.name ? ' ' + o.name : '');
   const hasBat = s => { const c = s.at(-1), k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? k % 28 > 0 : /[LMNRlmnr013678]/.test(c); };
   const jo = (s, pair) => { const [a, b] = pair.split('/'); return s + (hasBat(s) ? a : b); };
   const deg = a => a * PI / 180;
@@ -323,6 +323,14 @@ const Geo = (() => {
   const tri = f => (o, v) => flat(o) ? [null] : f(o, v);
   op('점점점-1', 'PPP', '세 점을 지나는 원', 0, tri(([a, b, c]) => { const [o] = LL(bis(a, b), bis(b, c)); return [o && C(o, dist(o, a))]; }), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 원이 없어요.'));
   op('점점점-14', 'PPP', '세 점을 지나는 호', 0, (o, v) => byRun('점점점-1', o, v), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 호가 없어요.'));
+  /* 호는 어느 점이 가운데냐에 따라 셋이다. 자리 번호가 가운데 점을 가리켜서, 점을 끌어도 늘 그 점을 지난다 */
+  op('점점점-15', 'PPP', '세 점을 지나는 호', 0, (o, v) => {
+    const [c] = byRun('점점점-1', o, v); if (!c) return [null];
+    return lab(o.map((m, i) => {
+      const [p, q] = [o[(i + 1) % 3], o[(i + 2) % 3]].map(e => norm(par1(c, e))), w = norm(q - p);
+      return { ...c, arc: norm(par1(c, m) - p) < w ? [p, w] : [q, 2 * PI - w] };
+    }), o.map(p => '가운데 ' + p.name));
+  }, () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 호가 없어요.'));
   op('점점점-2', 'PPP', '삼각형', 0, tri(([a, b, c]) => [{ t: 'T', s: [S(a, b), S(b, c), S(c, a)] }]), line3);
   op('점점점-3', 'PPP', '세 변에 접하는 원', 0, tri(o => {
     const [A, B, D] = o, a = dist(B, D), b = dist(D, A), c = dist(A, B), K = abs((B.x - A.x) * (D.y - A.y) - (B.y - A.y) * (D.x - A.x));
@@ -381,15 +389,40 @@ const Geo = (() => {
 
   /* 편집(이동·회전·대칭)이나 우클릭(늘리기)이 대신하는 항목. 목록에는 없지만 예전 그림을 열 때 쓴다 */
   for (const id of ['1-12', '점점선-3', '점점원-3', '점점-11', '점선-12', '점원-13', '점점-7', '점선-5', '점선-6', '점원-8', '선선-4', '선원-7', '점점-2', '1-8']) ops.find(o => o.id === id).old = true;
-  /* 세 점에서 한 단계 더 작도해야 나오는 것. 고른 점을 직접 지나거나 중심으로 삼지 않거나, 삼각형을 거쳐야 나온다 */
-  const NEXT = [
-    ['점점점-4', '각의 이등분선', '삼각형의 두 변을 고르세요.'], ['점점점-5', '중선', '변의 중점을 만들고, 그 중점과 맞은편 꼭짓점을 이으세요.'],
-    ['점점점-9', '무게중심', '중선 두 개의 교점이에요.'], ['점점점-6', '꼭짓점에서 맞은편 변에 그은 수선', '꼭짓점과 맞은편 변을 고르세요.'],
-    ['점점점-8', '수선의 발', '꼭짓점과 맞은편 변을 고르세요.'], ['점점점-10', '수심', '수선 두 개의 교점이에요. 둔각삼각형이면 연장한 곳에서 만나요.'],
-    ['점점점-3', '세 변에 접하는 원', '세 변을 고르세요. 안쪽 원(내접원)의 중심은 각의 이등분선들의 교점이에요.'], ['점점점-7', '맞은편 변에 평행한 직선', '꼭짓점과 맞은편 변을 고르세요.'],
-    ['점점점-11', '평행사변형의 넷째 꼭짓점', '그 평행선 두 개의 교점이에요.'], ['점점점-13', '꼭짓점을 변에 대해 선대칭한 점', '편집의 대칭에서 꼭짓점과 맞은편 변을 차례로 누르세요.'],
-  ];
-  for (const [id] of NEXT) ops.find(o => o.id === id).old = true;
+  /* 후속 작도: 고른 것만으로 정해지지만 한 번에 만들지 않고 이어서 작도하는 것. 조합마다 [항목, 이름, 가는 길] */
+  const NEXT = {
+    PPP: [
+      ['점점점-4', '각의 이등분선', '삼각형의 두 변을 고르세요.'], ['점점점-5', '중선', '변의 중점을 만들고, 그 중점과 맞은편 꼭짓점을 이으세요.'],
+      ['점점점-9', '무게중심', '중선 두 개의 교점이에요.'], ['점점점-6', '꼭짓점에서 맞은편 변에 그은 수선', '꼭짓점과 맞은편 변을 고르세요.'],
+      ['점점점-8', '수선의 발', '꼭짓점과 맞은편 변을 고르세요.'], ['점점점-10', '수심', '수선 두 개의 교점이에요. 둔각삼각형이면 연장한 곳에서 만나요.'],
+      ['점점점-3', '세 변에 접하는 원', '세 변을 고르세요. 안쪽 원(내접원)의 중심은 각의 이등분선들의 교점이에요.'], ['점점점-7', '맞은편 변에 평행한 직선', '꼭짓점과 맞은편 변을 고르세요.'],
+      ['점점점-11', '평행사변형의 넷째 꼭짓점', '그 평행선 두 개의 교점이에요.'], ['점점점-13', '꼭짓점을 변에 대해 선대칭한 점', '편집의 대칭에서 꼭짓점과 맞은편 변을 차례로 누르세요.'],
+      ['점점점-12', '한 점이 중심이고 나머지 두 점의 거리가 반지름인 원', '두 점을 선분으로 잇고, 그 선분과 나머지 점을 고르세요.'],
+    ],
+    LLL: [
+      ['선선선-2', '중심이 한 선 위이고 나머지 두 선에 접하는 원', '두 선의 각의 이등분선과 나머지 선의 교점이 중심이에요. 그 중심과 두 선 가운데 하나를 고르세요.', '평행한 두 선이면 이등분선 대신 한가운데 평행선을 써요.'],
+      ['선선선-3', '세 선으로 둘러싸인 삼각형', '선을 두 개씩 골라 교점 세 개를 만드세요. 그 세 점을 고르면 삼각형이 나와요.'],
+    ],
+    PPL: [['점점선-2', '중심이 선 위이고 두 점을 지나는 원', '두 점의 수직이등분선과 선을 고르면 나오는 교점이 중심이에요. 그 중심과 두 점 가운데 하나를 고르세요.']],
+    PPC: [['점점원-2', '중심이 원 위이고 두 점을 지나는 원', '두 점의 수직이등분선과 원의 교점이 중심이에요. 그 중심과 두 점 가운데 하나를 고르세요.']],
+    LLC: [['선선원-2', '중심이 원 위이고 두 선에 접하는 원', '두 선의 각의 이등분선과 원의 교점이 중심이에요. 그 중심과 두 선 가운데 하나를 고르세요.', '평행한 두 선이면 이등분선 대신 한가운데 평행선을 써요.']],
+  };
+  for (const [id] of [...Object.values(NEXT).flat(), ['점점점-14']]) ops.find(o => o.id === id).old = true;
+  const LEAD = { LLL: '세 선은', PPL: '두 점과 선은', PPC: '두 점과 원은', LLC: '두 선과 원은' };
+  /* 지금 배치에서 정말로 되는 길만. 결과: null 또는 {lead, list:[[이름, 길]]} */
+  const routes = objs => {
+    if (objs.length !== 3) return null;
+    const k = objs.map(o => key[o.t]).join(''), all = NEXT[k]; if (!all) return null;
+    if (k === 'PPP') { const f = flat(objs); return { lead: f ? '세 점은 이런 것도 정해요. 이어서 만들어 보세요.' : '세 점은 이런 것도 정해요. 삼각형을 먼저 그린 다음 이어서 만들어 보세요.', list: (f ? all.slice(-1) : all).map(x => [x[1], x[2]]) }; }
+    const ls = objs.filter(isLine), par = ls.some((a, i) => ls.slice(i + 1).some(b => para(a, b)));
+    /* 세 선이 이미 서로 닿아 있으면 삼각형은 벌써 보인다 */
+    const met = k === 'LLL' && !par && [[0, 1], [1, 2], [2, 0]].every(([i, j]) => { const [p] = LL(objs[i], objs[j]); return p && within(objs[i], p) && within(objs[j], p); });
+    const list = all.filter(([id]) => !(id === '선선선-3' && met) && !evaluate(byId[id], objs, {}).bad).map(([, n, t, more]) => [n, t + (more && par ? ' ' + more : '')]);
+    return list.length ? { lead: LEAD[k] + ' 이런 것도 정해요. 이어서 작도하면 나와요.', list } : null;
+  };
+  /* 조건이 길어서 작도판을 덮는 것은 목록에만 두었다가, 가리키거나 누를 때 보인다 */
+  for (const id of ['점선선-2', '점선원-2', '선선원-3', '선원원-2']) ops.find(o => o.id === id).quiet = true;
+  ops.find(o => o.id === '점점점-15').arcs = true;
   /* 처음부터 늘린 모양으로 그리는 것: 수직이등분선은 보조선(우클릭하면 선분), 세 점을 지나는 원은 완전한 원 */
   for (const id of ['1-5', '점점-4']) ops.find(o => o.id === id).inf = true;
   ops.find(o => o.id === '점점점-1').whole = true;
@@ -459,6 +492,7 @@ const Geo = (() => {
     "원원-8": "중심은 한 원 위에 있고, 다른 원의 중심에서 반지름의 합이나 차만큼 떨어져 있다.",
     "점점점-1": "중심은 세 점에서 거리가 같은 한 곳뿐이다. 그래서 원도 하나뿐이다.",
     "점점점-14": "세 점을 지나는 원에서, 세 점을 모두 담는 가장 짧은 부분이다.",
+    "점점점-15": "세 점을 지나는 원은 하나지만, 어느 점이 가운데냐에 따라 호는 셋이다.",
     "점점점-2": "한 직선 위에 있지 않은 세 점은 삼각형 하나를 정한다.",
     "점점점-12": "두 점 사이의 거리를 그대로 반지름으로 옮긴다. 컴퍼스로 길이를 재어 옮기는 것과 같다.",
     "점점선-1": "중심은 두 점의 수직이등분선 위에 있고, 점까지의 거리와 선까지의 거리가 같다.",
@@ -519,7 +553,7 @@ const Geo = (() => {
     const slots = raw.map(g => {
       if (!g || g.t === 'T' && !g.s.every(s => len(s) > EPS)) return null;
       if (objs.some(x => same(g, x) || (g.t === 'L' && x.t === 'S' && o.id !== '1-8' && collin(g, x)))) { self = true; return null; }
-      if (seen.some(x => same(x, g))) return null;
+      if (!o.arcs && seen.some(x => same(x, g))) return null;
       seen.push(g); return g;
     });
     if (seen.length) return { slots, raw, bad: null };
@@ -690,7 +724,7 @@ const Geo = (() => {
       const r = sized(op, objs, g);
       if (r) return isFinite(r[0]) || isFinite(r[1]) ? { ...g, r: r[0] < r[1] ? r : [r[1], r[0]], own: true } : g;
     }
-    if (g.t !== 'L' && g.t !== 'C') return g;
+    if (g.t !== 'L' && g.t !== 'C' || op.arcs) return g;
     const ms = marks(op, objs, g), keep = { ...(g.lab && { lab: g.lab }), ...(g.ext && { ext: g.ext }) };
     if (g.t === 'L') {
       const ts = ms.map(p => par1(g, p)).sort((a, b) => a - b);
@@ -797,6 +831,6 @@ const Geo = (() => {
     if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
     return h;
   };
-  return { dress, look, segOf, NEXT, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  return { dress, look, segOf, NEXT, routes, LL, CC, LC, tangents, para, perp, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;
