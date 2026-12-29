@@ -1,0 +1,407 @@
+/* 작도 규칙: 확정한 조합표 107항목. 화면과 무관한 순수 계산만 담는다.
+   객체: {t:'P',x,y} 점 · {t:'L',x,y,dx,dy} 직선 · {t:'S',x1,y1,x2,y2} 선분 · {t:'C',x,y,r} 원 · {t:'T',s:[선분 셋]} 삼각형
+   각 작도의 run()은 자리(slot)가 고정된 배열을 돌려준다. 만들 수 없는 자리는 null이고, 점을 끌어도 자리 번호는 그대로다. */
+const Geo = (() => {
+  const EPS = 1e-7, { hypot, abs, sqrt, cos, sin, atan2, PI } = Math;
+  const P = (x, y) => ({ t: 'P', x, y });
+  const L = (x, y, dx, dy) => { const h = hypot(dx, dy); return h < EPS ? null : { t: 'L', x, y, dx: dx / h, dy: dy / h }; };
+  const S = (a, b) => ({ t: 'S', x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+  const C = (o, r) => (o && r > EPS && r < 1e6 && isFinite(o.x + o.y) ? { t: 'C', x: o.x, y: o.y, r } : null);
+  const ends = s => [P(s.x1, s.y1), P(s.x2, s.y2)];
+  const dist = (a, b) => hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => P((a.x + b.x) / 2, (a.y + b.y) / 2);
+  const len = s => hypot(s.x2 - s.x1, s.y2 - s.y1);
+  const isLine = o => o.t === 'L' || o.t === 'S';
+  /* 직선·선분을 모두 직선으로: 방향 d, 법선 n, n·X = c */
+  const li = o => {
+    if (o.t === 'S') o = L(o.x1, o.y1, o.x2 - o.x1, o.y2 - o.y1);
+    return { ...o, nx: -o.dy, ny: o.dx, c: -o.dy * o.x + o.dx * o.y };
+  };
+  const off = (l, p) => { l = li(l); return l.nx * p.x + l.ny * p.y - l.c; };
+  const onL = (l, p) => abs(off(l, p)) < 1e-6;
+  const onC = (c, p) => abs(dist(c, p) - c.r) < 1e-6;
+  const para = (a, b) => { a = li(a); b = li(b); return abs(a.dx * b.dy - a.dy * b.dx) < EPS; };
+  const perp = (a, b) => { a = li(a); b = li(b); return abs(a.dx * b.dx + a.dy * b.dy) < EPS; };
+  const thru = (a, b) => L(a.x, a.y, b.x - a.x, b.y - a.y);
+  const foot = (p, l) => { const k = off(l, p); l = li(l); return P(p.x - k * l.nx, p.y - k * l.ny); };
+  const shift = (l, k) => { l = li(l); return L(l.x + k * l.nx, l.y + k * l.ny, l.dx, l.dy); };
+  const bis = (a, b) => { const m = mid(a, b); return L(m.x, m.y, a.y - b.y, b.x - a.x); };
+  const within = (o, p) => {
+    if (o.t !== 'S') return true;
+    const k = ((p.x - o.x1) * (o.x2 - o.x1) + (p.y - o.y1) * (o.y2 - o.y1)) / len(o) ** 2;
+    return k > -EPS && k < 1 + EPS;
+  };
+
+  /* 옮기기 */
+  const map = (g, f) => {
+    if (g.t === 'P') return f(g);
+    if (g.t === 'S') { const [a, b] = ends(g); return S(f(a), f(b)); }
+    if (g.t === 'C') return C(f(g), g.r);
+    const a = f(P(g.x, g.y)), b = f(P(g.x + g.dx, g.y + g.dy));
+    return thru(a, b);
+  };
+  const move = (g, x, y) => map(g, p => P(p.x + x, p.y + y));
+  const rot = (g, o, a) => map(g, p => {
+    const x = p.x - o.x, y = p.y - o.y;
+    return P(o.x + x * cos(a) - y * sin(a), o.y + x * sin(a) + y * cos(a));
+  });
+  const half = (g, o) => map(g, p => P(2 * o.x - p.x, 2 * o.y - p.y));
+  const flip = (g, l) => map(g, p => { const f = foot(p, l); return P(2 * f.x - p.x, 2 * f.y - p.y); });
+
+  /* 만남: 무수히 많으면 배열에 inf 표시 */
+  const INF = n => Object.assign(Array(n).fill(null), { inf: true });
+  const LL = (a, b) => {
+    a = li(a); b = li(b);
+    const D = a.nx * b.ny - a.ny * b.nx;
+    if (abs(D) < EPS) return abs(off(a, b)) < 1e-6 ? INF(1) : [null];
+    return [P((a.c * b.ny - a.ny * b.c) / D, (a.nx * b.c - b.nx * a.c) / D)];
+  };
+  const LC = (l, c) => {
+    if (c.r < EPS) return [null, null];
+    const f = foot(c, l); l = li(l);
+    let h = c.r ** 2 - dist(f, c) ** 2;
+    if (abs(h) < 1e-10 * c.r ** 2) h = 0;
+    if (h < 0) return [null, null];
+    h = sqrt(h);
+    return [P(f.x + h * l.dx, f.y + h * l.dy), P(f.x - h * l.dx, f.y - h * l.dy)];
+  };
+  const CC = (a, b) => {
+    const d = dist(a, b);
+    if (a.r < EPS || b.r < EPS) return [null, null];
+    if (d < EPS) return abs(a.r - b.r) < EPS ? INF(2) : [null, null];
+    const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d, k = (d * d + a.r ** 2 - b.r ** 2) / 2 / d;
+    return LC(L(a.x + k * ux, a.y + k * uy, -uy, ux), a);
+  };
+  const meet = (a, b) => a.t === 'C' ? (b.t === 'C' ? CC(a, b) : LC(b, a)) : b.t === 'C' ? LC(a, b) : LL(a, b);
+  /* 자취 묶음끼리의 만남을 중심으로 하는 반지름 r 원 */
+  const byR = (as, bs, r) => {
+    const out = []; let inf = false;
+    for (const a of as) for (const b of bs) { const m = meet(a, b); inf ||= m.inf; out.push(...m.map(p => p && C(p, r))); }
+    if (inf) out.inf = true;
+    return out;
+  };
+  const ring = (o, r) => ({ t: 'C', x: o.x, y: o.y, r });
+  const touch = (o, r) => o.t === 'P' ? [ring(o, r)] : o.t === 'C' ? [ring(o, o.r + r), ring(o, abs(o.r - r))] : [shift(o, r), shift(o, -r)];
+
+  /* 점에서 원에 그은 접선의 접점 */
+  const contacts = (p, c) => {
+    const d = dist(p, c);
+    if (abs(d - c.r) < 1e-6) return [P(p.x, p.y), null];
+    if (d < c.r) return [null, null];
+    return CC(c, ring(mid(p, c), d / 2));
+  };
+  const tangents = (p, c) => contacts(p, c).map(q => q && L(q.x, q.y, c.y - q.y, q.x - c.x));
+
+  /* 세 조건(지남·접함·중심이 직선 위)으로 정해지는 원.
+     조건식: q(x²+y²−ρ²) + a·x + b·y + e·ρ + f = 0 */
+  const cTouch = o => {
+    if (o.t === 'P') return [[1, -2 * o.x, -2 * o.y, 0, o.x ** 2 + o.y ** 2]];
+    if (o.t === 'C') return [1, -1].map(s => [1, -2 * o.x, -2 * o.y, -2 * s * o.r, o.x ** 2 + o.y ** 2 - o.r ** 2]);
+    const l = li(o); return [1, -1].map(s => [0, l.nx, l.ny, s, -l.c]);
+  };
+  const cOn = o => { const l = li(o); return [[0, l.nx, l.ny, 0, -l.c]]; };
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const solve3 = eqs => {
+    eqs = [...eqs].sort((a, b) => b[0] - a[0]);
+    const q = eqs[0], sub = e => (e[0] ? e.map((v, i) => v - q[i]) : e).slice(1);
+    const unit = e => { const h = hypot(e[0], e[1], e[2]); return h < 1e-9 ? [0, 0, 0, e[3]] : e.map(v => v / h); };
+    const [m, n] = [unit(sub(eqs[1])), unit(sub(eqs[2]))], none = [null, null];
+    const zero = e => hypot(e[0], e[1], e[2]) < 0.5;
+    if ((zero(m) && abs(m[3]) > 1e-6) || (zero(n) && abs(n[3]) > 1e-6)) return none;
+    const d = cross(m, n), dd = dot(d, d);
+    if (!q[0]) {
+      const k = unit(q.slice(1)), D = dot(k, d);
+      if (abs(D) > 1e-8) {
+        const a = cross(n, k), b = cross(k, m), w = [0, 1, 2].map(i => -(k[3] * d[i] + m[3] * a[i] + n[3] * b[i]) / D);
+        return [w, null];
+      }
+      /* 셋이 한 식으로 겹치는지: 겹치면 무수히 많고, 아니면 없다 */
+      const rows = [k, m, n], pair = [[0, 1], [0, 2], [1, 2]].map(([i, j]) => [rows[i], rows[j], cross(rows[i], rows[j])]).sort((x, y) => dot(y[2], y[2]) - dot(x[2], x[2]))[0];
+      const [a, b, e] = pair, ee = dot(e, e);
+      let ok;
+      if (ee < 1e-14) ok = rows.every(r => abs(r[3] - Math.sign(dot(r, k)) * k[3]) < 1e-6);
+      else { const u = cross(b, e), v = cross(e, a), w = [0, 1, 2].map(i => -(a[3] * u[i] + b[3] * v[i]) / ee); ok = rows.every(r => abs(dot(r, w) + r[3]) < 1e-6); }
+      return ok ? INF(2) : none;
+    }
+    if (dd < 1e-14) return abs(m[3] - Math.sign(dot(m, n)) * n[3]) < 1e-6 ? INF(2) : none;
+    const u = cross(n, d), v = cross(d, m), x0 = [0, 1, 2].map(i => -(m[3] * u[i] + n[3] * v[i]) / dd);
+    const dn = d.map(x => x / sqrt(dd)), J = (a, b) => a[0] * b[0] + a[1] * b[1] - a[2] * b[2], w = q.slice(1);
+    const A = J(dn, dn), B = 2 * J(x0, dn) + dot(w, dn), K = J(x0, x0) + dot(w, x0) + w[3];
+    let ts;
+    if (abs(A) < 1e-9) {
+      if (abs(B) < 1e-8) return abs(K) < 1e-6 ? INF(2) : none;
+      ts = B > 0 ? [-K / B, null] : [null, -K / B];
+    } else {
+      let D = B * B - 4 * A * K;
+      if (abs(D) < 1e-10 * (B * B + abs(4 * A * K))) D = 0;
+      if (D < 0) return none;
+      ts = [(-B + sqrt(D)) / 2 / A, (-B - sqrt(D)) / 2 / A];
+    }
+    return ts.map(t => t === null ? null : x0.map((x, i) => x + t * dn[i]));
+  };
+  const apo = conds => {
+    const out = []; let inf = false;
+    for (const a of conds[0]) for (const b of conds[1]) for (const c of conds[2]) {
+      const r = solve3([a, b, c]); inf ||= r.inf;
+      out.push(...r.map(w => w && w[2] > 1e-6 ? C(P(w[0], w[1]), w[2]) : null));
+    }
+    if (inf) out.inf = true;
+    return out;
+  };
+  const tan3 = o => apo(o.map(cTouch));
+  /* 중심이 i번째 선 위에 있고 나머지에 접하거나 지나는 원 */
+  const onLine = (o, idx) => {
+    const rs = idx.map(i => apo(o.map((x, j) => j === i ? cOn(x) : cTouch(x))));
+    const out = rs.flat(); if (rs.some(r => r.inf)) out.inf = true;
+    return out;
+  };
+
+  /* 같은 도형인지 */
+  const near = (a, b) => dist(a, b) < 1e-5;
+  const same = (a, b) => {
+    if (a.t !== b.t) return false;
+    if (a.t === 'P') return near(a, b);
+    if (a.t === 'C') return near(a, b) && abs(a.r - b.r) < 1e-5;
+    if (a.t === 'L') return para(a, b) && abs(off(a, b)) < 1e-5;
+    if (a.t === 'T') return a.s.every(x => b.s.some(y => same(x, y)));
+    const [p, q] = ends(a), [r, s] = ends(b);
+    return (near(p, r) && near(q, s)) || (near(p, s) && near(q, r));
+  };
+  const collin = (a, b) => isLine(a) && isLine(b) && para(a, b) && abs(off(a, ends2(b)[0])) < 1e-6;
+  const ends2 = l => l.t === 'S' ? ends(l) : [P(l.x, l.y), P(l.x + l.dx, l.y + l.dy)];
+
+  /* 이름과 조사 */
+  const kind = { P: '점', L: '직선', S: '선분', C: '원' };
+  const nm = o => /^[가-힣]/.test(o.name || '') ? o.name : kind[o.t] + (o.name ? ' ' + o.name : '');
+  const hasBat = s => { const c = s.at(-1), k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? k % 28 > 0 : /[LMNRlmnr013678]/.test(c); };
+  const jo = (s, pair) => { const [a, b] = pair.split('/'); return s + (hasBat(s) ? a : b); };
+  const deg = a => a * PI / 180;
+  const R = (k, l, d) => [{ key: k, label: l, def: d }];
+  const LEN = (l = '반지름') => [{ key: 'r', label: l, def: 3, len: true }];
+  const ANG = [{ key: 'a', label: '각도(°)', def: 30 }], N = [{ key: 'n', label: '개수 n', def: 3, int: true, min: 2, max: 60 }];
+  const seq = (n, f) => Array.from({ length: Math.max(0, n) }, (_, i) => f(i + 1));
+  const lab = (gs, ls) => Object.assign(gs.map((g, i) => g && { ...g, lab: ls[i] }), { inf: gs.inf });
+
+  const ops = [], op = (id, kinds, name, input, run, why) => ops.push({ id, kinds, name, input: input || [], run, why });
+  const NONE = (m, who) => ['없음', m, who], MANY = (m, who) => ['무수히 많음', m, who], SAME = (m, who) => ['이미 있음', m, who], ZERO = (m, who) => ['크기 없음', m, who], COND = (m, who) => ['조건이 안 맞음', m, who];
+
+  /* ───── 1개 ───── */
+  op('1-1', 'P', '이 점이 중심인 원', LEN(), ([p], v) => [C(p, v.r)]);
+  op('1-2', 'P', '이 점을 지나는 직선', [{ key: 'a', label: '각도(°)', def: 0, any: true }], ([p], v) => [L(p.x, p.y, cos(deg(v.a)), sin(deg(v.a)))]);
+  op('1-3', 'X', '떨어진 평행선', LEN('거리'), ([l], v) => [shift(l, v.r), shift(l, -v.r)]);
+  op('1-4', 'S', '중점', 0, ([s]) => [mid(...ends(s))]);
+  op('1-5', 'S', '수직이등분선', 0, ([s]) => [bis(...ends(s))]);
+  op('1-6', 'S', '이 선분이 지름인 원', 0, ([s]) => [C(mid(...ends(s)), len(s) / 2)]);
+  op('1-7', 'S', '한 끝이 중심이고 다른 끝을 지나는 원', 0, ([s]) => ends(s).map(p => C(p, len(s))));
+  op('1-8', 'S', '양쪽으로 늘린 직선', 0, ([s]) => [thru(...ends(s))]);
+  op('1-9', 'S', 'n등분점', N, ([s], v) => seq(v.n - 1, i => P(s.x1 + (s.x2 - s.x1) * i / v.n, s.y1 + (s.y2 - s.y1) * i / v.n)));
+  op('1-10', 'C', '중심', 0, ([c]) => [P(c.x, c.y)]);
+  op('1-11', 'C', '중심이 같은 원', LEN(), ([c], v) => [C(c, v.r)], ([c]) => SAME('반지름이 같아서 이 원과 똑같아요.'));
+  op('1-12', '*', '옮긴 복사본', [{ key: 'x', label: '가로', def: 2, any: true }, { key: 'y', label: '세로', def: 0, any: true }], ([g], v) => [move(g, v.x, v.y)], ([g]) => SAME('옮긴 자리가 제자리와 같아요.'));
+
+  /* ───── 점 + 점 ───── */
+  op('점점-1', 'PP', '선분', 0, ([a, b]) => [S(a, b)]);
+  op('점점-2', 'PP', '두 점을 지나는 직선', 0, ([a, b]) => [thru(a, b)]);
+  op('점점-3', 'PP', '중점', 0, ([a, b]) => [mid(a, b)]);
+  op('점점-4', 'PP', '수직이등분선', 0, ([a, b]) => [bis(a, b)]);
+  op('점점-5', 'PP', '두 점이 지름의 양 끝인 원', 0, ([a, b]) => [C(mid(a, b), dist(a, b) / 2)]);
+  op('점점-6', 'PP', '한 점이 중심이고 다른 점을 지나는 원', 0, ([a, b]) => lab([C(a, dist(a, b)), C(b, dist(a, b))], [`중심 ${a.name}`, `중심 ${b.name}`]));
+  op('점점-7', 'PP', '점대칭한 점', 0, ([a, b]) => lab([half(b, a), half(a, b)], [`중심 ${a.name}`, `중심 ${b.name}`]));
+  op('점점-8', 'PP', '두 점 사이 n등분점', N, ([a, b], v) => seq(v.n - 1, i => P(a.x + (b.x - a.x) * i / v.n, a.y + (b.y - a.y) * i / v.n)));
+  op('점점-9', 'PP', 'm:n 내분점과 외분점', [{ key: 'm', label: 'm', def: 2 }, { key: 'n', label: 'n', def: 1 }], ([a, b], { m, n }) => {
+    const at = k => P(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k), eq = abs(m - n) < EPS, A = a.name, B = b.name;
+    return lab([at(m / (m + n)), at(n / (m + n)), eq ? null : at(m / (m - n)), eq ? null : at(n / (n - m))], [`내분 ${A}→${B}`, `내분 ${B}→${A}`, `외분 ${A}→${B}`, `외분 ${B}→${A}`]);
+  });
+  op('점점-10', 'PP', '두 점을 지나는 원', LEN(), ([a, b], v) => byR([ring(a, v.r)], [ring(b, v.r)], v.r), () => NONE('두 점 사이가 지름보다 멀어서 원이 닿지 않아요.'));
+  op('점점-11', 'PP', '회전한 점', ANG.map(x => ({ ...x, any: true })), ([a, b], v) => lab([rot(b, a, deg(v.a)), rot(a, b, deg(v.a))], [`중심 ${a.name}`, `중심 ${b.name}`]), () => SAME('한 바퀴를 돌아 제자리로 와요.'));
+
+  /* ───── 점 + 선 ───── */
+  const onIt = (p, l, tail) => `${jo(nm(p), '이/가')} ${nm(l)} 위에 있어서 ${tail}`;
+  op('점선-1', 'PL', '점을 지나는 수선', 0, ([p, l]) => { l = li(l); return [L(p.x, p.y, l.nx, l.ny)]; });
+  op('점선-2', 'PL', '점을 지나는 평행선', 0, ([p, l]) => { l = li(l); return [L(p.x, p.y, l.dx, l.dy)]; }, ([p, l]) => SAME(onIt(p, l, '평행선이 그 선과 겹쳐요.')));
+  op('점선-3', 'PL', '수선의 발', 0, ([p, l]) => [foot(p, l)], ([p, l]) => SAME(onIt(p, l, '수선의 발이 그 점 자신이에요.')));
+  op('점선-4', 'PL', '점이 중심이고 선에 접하는 원', 0, ([p, l]) => [C(p, abs(off(l, p)))], ([p, l]) => ZERO(onIt(p, l, '접하는 원의 반지름이 0이에요.')));
+  op('점선-5', 'PL', '점을 선에 대해 선대칭한 점', 0, ([p, l]) => [flip(p, l)], ([p, l]) => SAME(onIt(p, l, '선대칭해도 제자리예요.')));
+  op('점선-6', 'PL', '선을 점에 대해 점대칭한 선', 0, ([p, l]) => [half(l, p)], ([p, l]) => SAME(onIt(p, l, '점대칭해도 자기 자신이에요.')));
+  op('점선-7', 'PL', '점이 중심이고 선분 길이가 반지름인 원', 0, ([p, l]) => [l.t === 'S' ? C(p, len(l)) : null], ([p, l]) => COND('직선은 길이가 없어서 반지름으로 쓸 수 없어요. 선분을 골라 주세요.', [1]));
+  op('점선-8', 'PL', '선과 주어진 각을 이루는 직선', ANG.map(x => ({ ...x, any: true })), ([p, l], v) => [1, -1].map(s => { const d = li(l), a = s * deg(v.a); return L(p.x, p.y, d.dx * cos(a) - d.dy * sin(a), d.dx * sin(a) + d.dy * cos(a)); }), ([p, l]) => SAME(onIt(p, l, '이 각도로는 그 선과 겹쳐요.')));
+  op('점선-9', 'PL', '점을 지나고 선에 접하는 원', LEN(), ([p, l], v) => byR(touch(l, v.r), [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 지름보다 멀어요.'));
+  op('점선-10', 'PL', '중심이 선 위이고 점을 지나는 원', LEN(), ([p, l], v) => byR([l], [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 반지름보다 멀어요.'));
+  op('점선-11', 'PL', '선 위에서 점까지 거리가 주어진 점', LEN('거리'), ([p, l], v) => LC(l, ring(p, v.r)), () => NONE('점과 선의 거리가 그 값보다 멀어요.'));
+  op('점선-12', 'PL', '선을 점 중심으로 회전한 선', ANG.map(x => ({ ...x, any: true })), ([p, l], v) => [rot(l, p, deg(v.a))], () => SAME('돌린 선이 제자리와 겹쳐요.'));
+
+  /* ───── 점 + 원 ───── */
+  const cen = (p, c) => near(p, c), isC = (p, c, tail) => `${jo(nm(p), '이/가')} ${nm(c)}의 중심이라 ${tail}`, onO = (p, c, tail) => `${jo(nm(p), '이/가')} ${nm(c)} 위에 있어서 ${tail}`;
+  op('점원-1', 'PC', '점에서 그은 접선', 0, ([p, c]) => tangents(p, c), ([p, c]) => NONE(`${jo(nm(p), '이/가')} ${nm(c)} 안에 있어서 접선을 그을 수 없어요.`));
+  op('점원-2', 'PC', '접선의 접점', 0, ([p, c]) => contacts(p, c), ([p, c]) => onC(c, p) ? SAME(onO(p, c, '그 점이 바로 접점이에요.')) : NONE(`${jo(nm(p), '이/가')} ${nm(c)} 안에 있어서 접선이 없어요.`));
+  op('점원-3', 'PC', '점과 중심을 잇는 직선', 0, ([p, c]) => cen(p, c) ? INF(1) : [thru(c, p)], ([p, c]) => MANY(isC(p, c, '중심을 지나는 직선이 무수히 많아요.')));
+  op('점원-4', 'PC', '원에서 가장 가까운 점, 가장 먼 점', 0, ([p, c]) => { if (cen(p, c)) return INF(2); const d = dist(p, c), x = (p.x - c.x) / d * c.r, y = (p.y - c.y) / d * c.r; return lab([P(c.x + x, c.y + y), P(c.x - x, c.y - y)], ['가장 가까운 점', '가장 먼 점']); }, ([p, c]) => MANY(isC(p, c, '원 위의 모든 점까지 거리가 같아요.')));
+  op('점원-5', 'PC', '점이 중심이고 원에 접하는 원', 0, ([p, c]) => cen(p, c) ? [null, null] : [C(p, abs(dist(p, c) - c.r)), C(p, dist(p, c) + c.r)], ([p, c]) => NONE(isC(p, c, '접하는 원을 그릴 수 없어요.')));
+  op('점원-6', 'PC', '점을 지나고 중심이 같은 원', 0, ([p, c]) => [C(c, dist(p, c))], ([p, c]) => cen(p, c) ? ZERO(isC(p, c, '반지름이 0이에요.')) : SAME(onO(p, c, '그 원과 똑같아요.')));
+  op('점원-7', 'PC', '점이 중심이고 크기가 같은 원', 0, ([p, c]) => [C(p, c.r)], ([p, c]) => SAME(isC(p, c, '그 원과 똑같아요.')));
+  op('점원-8', 'PC', '원을 점에 대해 점대칭한 원', 0, ([p, c]) => [half(c, p)], ([p, c]) => SAME(isC(p, c, '점대칭해도 그대로예요.')));
+  op('점원-9', 'PC', '점에서 시작하는 원의 n등분점', N, ([p, c], v) => seq(v.n - 1, i => onC(c, p) ? rot(p, c, 2 * PI * i / v.n) : null), ([p, c]) => COND(`${jo(nm(p), '이/가')} ${nm(c)} 위에 없어서 등분을 시작할 수 없어요.`, [0]));
+  op('점원-10', 'PC', '원 위에서 점까지 거리가 주어진 점', LEN('거리'), ([p, c], v) => CC(c, ring(p, v.r)), ([p, c]) => NONE('원 위에 그 거리만큼 떨어진 점이 없어요.'));
+  op('점원-11', 'PC', '점을 지나고 원에 접하는 원', LEN(), ([p, c], v) => byR(touch(c, v.r), [ring(p, v.r)], v.r), () => NONE('그 반지름으로는 점과 원에 함께 닿지 못해요.'));
+  op('점원-12', 'PC', '중심이 원 위이고 점을 지나는 원', LEN(), ([p, c], v) => byR([c], [ring(p, v.r)], v.r), () => NONE('원 위에 점과 반지름만큼 떨어진 곳이 없어요.'));
+  op('점원-13', 'PC', '원을 점 중심으로 회전한 원', ANG.map(x => ({ ...x, any: true })), ([p, c], v) => [rot(c, p, deg(v.a))], ([p, c]) => SAME(cen(p, c) ? isC(p, c, '회전해도 그대로예요.') : '한 바퀴를 돌아 제자리로 와요.'));
+
+  /* ───── 선 + 선 ───── */
+  const paraMsg = ([a, b], tail) => `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 평행해서 ${tail}`;
+  const roles = ([a, b], t = '중심 ') => [a, a, b, b].map(o => t + o.name);
+  op('선선-1', 'LL', '교점', 0, o => LL(...o).map(p => p && (o.every(l => within(l, p)) ? p : { ...p, ext: true })), o => NONE(paraMsg(o, '만나지 않아요.')));
+  op('선선-2', 'LL', '각의 이등분선', 0, ([a, b]) => { const [p] = LL(a, b); if (!p) return [null, null]; a = li(a); b = li(b); return [L(p.x, p.y, a.dx + b.dx, a.dy + b.dy), L(p.x, p.y, a.dx - b.dx, a.dy - b.dy)]; }, o => COND(paraMsg(o, '각이 생기지 않아요.')));
+  op('선선-3', 'LL', '두 평행선의 한가운데 평행선', 0, ([a, b]) => para(a, b) ? [shift(a, off(a, ends2(b)[0]) / 2)] : [null], ([a, b]) => COND(`${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 평행하지 않아요.`));
+  op('선선-4', 'LL', '한 선을 다른 선에 대해 선대칭한 선', 0, ([a, b]) => lab([flip(b, a), flip(a, b)], [`축 ${a.name}`, `축 ${b.name}`]), () => SAME('두 선이 수직이라 선대칭해도 자기 자신이에요.'));
+  op('선선-5', 'LL', '두 선 사이를 n등분하는 선', N, ([a, b], { n }) => {
+    if (para(a, b)) { const g = off(a, ends2(b)[0]); return [...seq(n - 1, i => shift(a, g * i / n)), ...seq(n - 1, () => null)]; }
+    const [p] = LL(a, b); a = li(a); b = li(b);
+    const s = atan2(a.dy, a.dx), al = ((atan2(b.dy, b.dx) - s) % PI + PI) % PI, ln = t => L(p.x, p.y, cos(t), sin(t));
+    return [...seq(n - 1, i => ln(s + al * i / n)), ...seq(n - 1, i => ln(s + al + (PI - al) * i / n))];
+  });
+  op('선선-6', 'LL', '두 선에 모두 접하는 원', LEN(), ([a, b], v) => byR(touch(a, v.r), touch(b, v.r), v.r), o => NONE(paraMsg(o, '이 반지름으로는 두 선에 함께 접할 수 없어요.')));
+  op('선선-7', 'LL', '중심이 한 선 위이고 다른 선에 접하는 원', LEN(), (o, v) => { const x = byR([o[0]], touch(o[1], v.r), v.r), y = byR([o[1]], touch(o[0], v.r), v.r); const r = lab([...x, ...y], roles(o)); r.inf = x.inf || y.inf; return r; }, o => NONE(paraMsg(o, '이 반지름으로는 다른 선에 접할 수 없어요.')));
+
+  /* ───── 선 + 원 ───── */
+  const cOnL = (l, c, tail) => `${jo(nm(l), '이/가')} ${nm(c)}의 중심을 지나서 ${tail}`;
+  op('선원-1', 'LC', '교점', 0, ([l, c]) => LC(l, c).map(p => p && (within(l, p) ? p : { ...p, ext: true })), ([l, c]) => NONE(`${jo(nm(l), '이/가')} ${nm(c)}에서 멀어 만나지 않아요. 중심까지의 거리가 반지름보다 커요.`));
+  op('선원-2', 'LC', '선에 평행한 접선', 0, ([l, c]) => { l = li(l); return [1, -1].map(s => L(c.x + s * c.r * l.nx, c.y + s * c.r * l.ny, l.dx, l.dy)); });
+  op('선원-3', 'LC', '선에 수직인 접선', 0, ([l, c]) => { l = li(l); return [1, -1].map(s => L(c.x + s * c.r * l.dx, c.y + s * c.r * l.dy, l.nx, l.ny)); });
+  op('선원-4', 'LC', '원의 중심을 지나는 수선', 0, ([l, c]) => { l = li(l); return [L(c.x, c.y, l.nx, l.ny)]; });
+  op('선원-5', 'LC', '원의 중심을 지나는 평행선', 0, ([l, c]) => { l = li(l); return [L(c.x, c.y, l.dx, l.dy)]; }, ([l, c]) => SAME(cOnL(l, c, '평행선이 그 선과 겹쳐요.')));
+  op('선원-6', 'LC', '선에 접하고 중심이 같은 원', 0, ([l, c]) => [C(c, abs(off(l, c)))], ([l, c]) => onL(l, c) ? ZERO(cOnL(l, c, '반지름이 0이에요.')) : SAME(`${jo(nm(c), '이/가')} 이미 그 선에 접해 있어요.`));
+  op('선원-7', 'LC', '원을 선에 대해 선대칭한 원', 0, ([l, c]) => [flip(c, l)], ([l, c]) => SAME(cOnL(l, c, '선대칭해도 그대로예요.')));
+  op('선원-8', 'LC', '선과 주어진 각을 이루는 접선', ANG.map(x => ({ ...x, any: true })), ([l, c], v) => [1, -1].flatMap(s => { const d = li(l), a = s * deg(v.a), x = d.dx * cos(a) - d.dy * sin(a), y = d.dx * sin(a) + d.dy * cos(a); return [1, -1].map(k => L(c.x - k * c.r * y, c.y + k * c.r * x, x, y)); }));
+  op('선원-9', 'LC', '선과 원에 모두 접하는 원', LEN(), ([l, c], v) => byR(touch(l, v.r), touch(c, v.r), v.r), () => NONE('그 반지름으로는 선과 원에 함께 닿지 못해요.'));
+  op('선원-10', 'LC', '중심이 선 위이고 원에 접하는 원', LEN(), ([l, c], v) => byR([l], touch(c, v.r), v.r), () => NONE('이 반지름으로는 선 위에서 원에 닿는 자리가 없어요.'));
+  op('선원-11', 'LC', '중심이 원 위이고 선에 접하는 원', LEN(), ([l, c], v) => byR(touch(l, v.r), [c], v.r), () => NONE('이 반지름으로는 원 위에서 선에 닿는 자리가 없어요.'));
+
+  /* ───── 원 + 원 ───── */
+  const cc = ([a, b]) => {
+    const d = dist(a, b);
+    return d < EPS ? '두 원의 중심이 같아서' : d > a.r + b.r ? '두 원이 서로 떨어져 있어서' : d < abs(a.r - b.r) - 1e-6 ? '한 원이 다른 원 안에 있어서' : '두 원이 한 점에서만 만나서';
+  };
+  op('원원-1', 'CC', '교점', 0, ([a, b]) => CC(a, b), o => NONE(cc(o) + ' 만나지 않아요.'));
+  op('원원-2', 'CC', '공통접선', 0, ([a, b]) => {
+    const d = dist(a, b); if (d < EPS) return [null, null, null, null];
+    const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
+    return [1, -1].flatMap(s => {
+      const k = (s * b.r - a.r) / d; let h = 1 - k * k;
+      if (abs(h) < 1e-9) h = 0;
+      return [1, -1].map(e => { if (h < 0) return null; const nx = k * ux - e * sqrt(h) * uy, ny = k * uy + e * sqrt(h) * ux; return L(a.x - a.r * nx, a.y - a.r * ny, -ny, nx); });
+    });
+  }, o => NONE(cc(o) + ' 함께 닿는 접선이 없어요.'));
+  op('원원-3', 'CC', '두 교점을 지나는 직선', 0, ([a, b]) => { const [p, q] = CC(a, b); return [p && q && !near(p, q) ? thru(p, q) : null]; }, o => COND(cc(o) + ' 교점이 두 개가 아니에요.'));
+  op('원원-4', 'CC', '두 중심을 지나는 직선', 0, ([a, b]) => dist(a, b) < EPS ? INF(1) : [thru(a, b)], () => MANY('두 원의 중심이 같아서 중심을 지나는 직선이 무수히 많아요.'));
+  op('원원-5', 'CC', '한 원의 중심에서 다른 원에 그은 접선', 0, ([a, b]) => lab([...tangents(a, b), ...tangents(b, a)], roles([a, b], '중심 ')), () => NONE('두 중심이 모두 상대 원 안에 있어서 접선을 그을 수 없어요.'));
+  op('원원-6', 'CC', '한 원과 중심이 같고 다른 원에 접하는 원', 0, ([a, b]) => { const d = dist(a, b); return d < EPS ? [null, null, null, null] : lab([C(a, abs(d - b.r)), C(a, d + b.r), C(b, abs(d - a.r)), C(b, d + a.r)], roles([a, b])); }, () => NONE('두 원의 중심이 같아서 다른 원에 접할 수 없어요.'));
+  op('원원-7', 'CC', '두 원에 모두 접하는 원', LEN(), ([a, b], v) => byR(touch(a, v.r), touch(b, v.r), v.r), () => NONE('그 반지름으로는 두 원에 함께 닿지 못해요.'));
+  op('원원-8', 'CC', '중심이 한 원 위이고 다른 원에 접하는 원', LEN(), ([a, b], v) => { const x = byR([a], touch(b, v.r), v.r), y = byR([b], touch(a, v.r), v.r), r = lab([...x, ...y], [...Array(4).fill('중심 ' + a.name + ' 위'), ...Array(4).fill('중심 ' + b.name + ' 위')]); r.inf = x.inf || y.inf; return r; }, () => NONE('이 반지름으로는 한 원 위에서 다른 원에 닿는 자리가 없어요.'));
+
+  /* ───── 점 + 점 + 점 ───── */
+  const each = f => o => { const r = [0, 1, 2].map(i => f(o[i], o[(i + 1) % 3], o[(i + 2) % 3])); return lab(r, o.map(p => '꼭짓점 ' + p.name)); };
+  const flat = ([a, b, c]) => { const l = thru(a, b); return !l || onL(l, c); };
+  const line3 = () => COND('세 점이 한 직선 위에 있어서 삼각형이 되지 않아요.');
+  const tri = f => (o, v) => flat(o) ? [null] : f(o, v);
+  op('점점점-1', 'PPP', '세 점을 지나는 원 (외접원)', 0, tri(([a, b, c]) => { const [o] = LL(bis(a, b), bis(b, c)); return [o && C(o, dist(o, a))]; }), () => NONE('세 점이 한 직선 위에 있어서 함께 지나는 원이 없어요.'));
+  op('점점점-2', 'PPP', '삼각형', 0, tri(([a, b, c]) => [{ t: 'T', s: [S(a, b), S(b, c), S(c, a)] }]), line3);
+  op('점점점-3', 'PPP', '세 변에 접하는 원', 0, tri(o => {
+    const [A, B, D] = o, a = dist(B, D), b = dist(D, A), c = dist(A, B), K = abs((B.x - A.x) * (D.y - A.y) - (B.y - A.y) * (D.x - A.x));
+    return lab([[1, 1, 1], [-1, 1, 1], [1, -1, 1], [1, 1, -1]].map(([p, q, r]) => { const s = p * a + q * b + r * c; return C(P((p * a * A.x + q * b * B.x + r * c * D.x) / s, (p * a * A.y + q * b * B.y + r * c * D.y) / s), K / s); }), ['내접원', ...o.map(p => `방접원 (${p.name} 맞은편)`)]);
+  }), line3);
+  op('점점점-4', 'PPP', '각의 이등분선', 0, tri(o => {
+    const f = s => o.map((a, i) => { const b = o[(i + 1) % 3], c = o[(i + 2) % 3], u = thru(a, b), w = thru(a, c); return L(a.x, a.y, u.dx + s * w.dx, u.dy + s * w.dy); });
+    return lab([...f(1), ...f(-1)], [...o.map(p => `${p.name} 내각`), ...o.map(p => `${p.name} 외각`)]);
+  }), line3);
+  op('점점점-5', 'PPP', '중선', 0, tri(each((a, b, c) => S(a, mid(b, c)))), line3);
+  op('점점점-6', 'PPP', '꼭짓점에서 맞은편 변에 그은 수선', 0, tri(each((a, b, c) => L(a.x, a.y, b.y - c.y, c.x - b.x))), line3);
+  op('점점점-7', 'PPP', '꼭짓점을 지나고 맞은편 변에 평행한 직선', 0, tri(each((a, b, c) => L(a.x, a.y, c.x - b.x, c.y - b.y))), line3);
+  op('점점점-8', 'PPP', '맞은편 변에 내린 수선의 발', 0, tri(each((a, b, c) => foot(a, thru(b, c)))), line3);
+  op('점점점-9', 'PPP', '무게중심', 0, tri(([a, b, c]) => [P((a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3)]), line3);
+  op('점점점-10', 'PPP', '수심', 0, tri(([a, b, c]) => { const [o] = LL(bis(a, b), bis(b, c)); return [o && P(a.x + b.x + c.x - 2 * o.x, a.y + b.y + c.y - 2 * o.y)]; }), o => flat(o) ? line3() : SAME('직각삼각형이라 수심이 직각인 꼭짓점 자신이에요.'));
+  op('점점점-11', 'PPP', '평행사변형의 넷째 꼭짓점', 0, o => lab(each((a, b, c) => P(b.x + c.x - a.x, b.y + c.y - a.y))(o), o.map(p => `${p.name} 맞은편`)));
+  op('점점점-12', 'PPP', '한 점이 중심이고 나머지 두 점의 거리가 반지름인 원', 0, o => lab(each((a, b, c) => C(a, dist(b, c)))(o), o.map(p => '중심 ' + p.name)));
+  op('점점점-13', 'PPP', '꼭짓점을 맞은편 변에 대해 선대칭한 점', 0, tri(each((a, b, c) => flip(a, thru(b, c)))), line3);
+
+  /* ───── 점이 2개인 조합 ───── */
+  const FIT = '조건을 모두 만족하는 원이 이 위치에서는 없어요.';
+  op('점점선-1', 'PPL', '두 점을 지나고 선에 접하는 원', 0, tan3, ([a, b, l]) => NONE(onL(l, a) && onL(l, b) ? '두 점이 모두 선 위에 있어서 접할 수 없어요.' : off(l, a) * off(l, b) < 0 ? '두 점이 선의 양쪽에 있어서, 두 점을 지나는 원은 선을 가로질러요.' : FIT));
+  op('점점선-2', 'PPL', '중심이 선 위이고 두 점을 지나는 원', 0, ([a, b, l]) => { const r = LL(bis(a, b), l); const o = r.map(p => p && C(p, dist(p, a))); o.inf = r.inf; return o; }, ([a, b, l]) => NONE(`두 점을 이은 직선이 ${jo(nm(l), '과/와')} 수직이라, 두 점에서 같은 거리인 곳이 선 위에 없어요.`));
+  op('점점선-3', 'PPL', '두 점의 간격만큼 평행이동한 선', 0, ([a, b, l]) => lab([move(l, b.x - a.x, b.y - a.y), move(l, a.x - b.x, a.y - b.y)], [`${a.name}→${b.name}`, `${b.name}→${a.name}`]), () => SAME('두 점의 방향이 직선과 나란해서 옮겨도 자기 자신이에요.'));
+  op('점점원-1', 'PPC', '두 점을 지나고 원에 접하는 원', 0, tan3, ([a, b, c]) => NONE(onC(c, a) && onC(c, b) ? '두 점이 모두 원 위에 있어서 접할 수 없어요.' : (dist(a, c) - c.r) * (dist(b, c) - c.r) < 0 ? '한 점은 원 안, 한 점은 원 밖에 있어서, 두 점을 지나는 원은 원을 가로질러요.' : FIT));
+  op('점점원-2', 'PPC', '중심이 원 위이고 두 점을 지나는 원', 0, ([a, b, c]) => LC(bis(a, b), c).map(p => p && C(p, dist(p, a))), () => NONE('두 점의 수직이등분선이 원과 만나지 않아요.'));
+  op('점점원-3', 'PPC', '두 점의 간격만큼 평행이동한 원', 0, ([a, b, c]) => lab([move(c, b.x - a.x, b.y - a.y), move(c, a.x - b.x, a.y - b.y)], [`${a.name}→${b.name}`, `${b.name}→${a.name}`]));
+
+  /* ───── 점이 1개인 조합 ───── */
+  const side = (l, a, b) => off(l, a) * off(l, b) < 0;
+  op('점선선-1', 'PLL', '점을 지나고 두 선에 접하는 원', 0, tan3, ([p, a, b]) => NONE(para(a, b) ? '점이 두 평행선의 바깥에 있어요.' : onL(a, p) && onL(b, p) ? '점이 두 선의 교점이라 접하는 원이 없어요.' : FIT));
+  op('점선선-2', 'PLL', '중심이 한 선 위이고, 점을 지나고 다른 선에 접하는 원', 0, o => onLine(o, [1, 2]), () => NONE('한 선 위에 점과 다른 선까지의 거리가 같은 곳이 없어요.'));
+  op('점선원-1', 'PLC', '점을 지나고 선과 원에 접하는 원', 0, tan3, ([p, l, c]) => NONE(side(l, p, c) && abs(off(l, c)) > c.r ? '점과 원이 선의 양쪽에 있어서, 선에 접하는 원이 둘에 함께 닿지 못해요.' : FIT));
+  op('점선원-2', 'PLC', '중심이 선 위이고, 점을 지나고 원에 접하는 원', 0, o => onLine(o, [1]), () => NONE('조건에 맞는 중심이 선 위에 없어요.'));
+  op('점원원-1', 'PCC', '점을 지나고 두 원에 접하는 원', 0, tan3, () => NONE(FIT));
+
+  /* ───── 점이 없는 조합 ───── */
+  const three = ([a, b, c]) => {
+    if (para(a, b) && para(b, c)) return '세 선이 모두 평행해서';
+    if (!para(a, b) && !para(b, c) && !para(a, c)) return onL(c, LL(a, b)[0]) ? '세 선이 한 점에서 만나서' : null;
+    return '평행한 두 선이 있어서';
+  };
+  op('선선선-1', 'LLL', '세 선에 접하는 원', 0, tan3, o => NONE((three(o) || '') + ' 함께 접하는 원이 없어요.'));
+  op('선선선-2', 'LLL', '중심이 한 선 위이고 나머지 두 선에 접하는 원', 0, o => onLine(o, [0, 1, 2]), o => NONE((three(o) || '') + ' 조건에 맞는 원이 없어요.'));
+  op('선선선-3', 'LLL', '세 선으로 둘러싸인 삼각형', 0, ([a, b, c]) => { const [p] = LL(a, b), [q] = LL(b, c), [r] = LL(c, a); return [p && q && r && !near(p, q) ? { t: 'T', s: [S(p, q), S(q, r), S(r, p)] } : null]; }, o => NONE((three(o) || '') + ' 삼각형이 되지 않아요.'));
+  op('선선원-1', 'LLC', '두 선과 원에 접하는 원', 0, tan3, () => NONE('셋에 함께 닿는 원이 이 위치에서는 없어요.'));
+  op('선선원-2', 'LLC', '중심이 원 위이고 두 선에 접하는 원', 0, ([a, b, c]) => {
+    const [p] = LL(a, b); let ls;
+    if (p) { const u = li(a), w = li(b); ls = [L(p.x, p.y, u.dx + w.dx, u.dy + w.dy), L(p.x, p.y, u.dx - w.dx, u.dy - w.dy)]; } else ls = [shift(a, off(a, ends2(b)[0]) / 2)];
+    return ls.flatMap(l => LC(l, c).map(q => q && C(q, abs(off(a, q)))));
+  }, () => NONE('두 선에서 같은 거리인 곳이 원 위에 없어요.'));
+  op('선선원-3', 'LLC', '중심이 한 선 위이고, 다른 선과 원에 접하는 원', 0, o => onLine(o, [0, 1]), () => NONE('조건에 맞는 중심이 선 위에 없어요.'));
+  op('선원원-1', 'LCC', '선과 두 원에 접하는 원', 0, tan3, ([l, a, b]) => NONE(side(l, a, b) ? '두 원이 선의 양쪽에 있어서, 선에 접하는 원이 둘에 함께 닿지 못해요.' : FIT));
+  op('선원원-2', 'LCC', '중심이 선 위이고 두 원에 접하는 원', 0, o => onLine(o, [0]), () => NONE('조건에 맞는 중심이 선 위에 없어요.'));
+  op('원원원-1', 'CCC', '세 원에 접하는 원', 0, tan3, ([a, b, c]) => NONE(near(a, b) && near(b, c) ? '세 원의 중심이 모두 같아서 함께 닿는 원이 없어요.' : FIT));
+
+  const byId = Object.fromEntries(ops.map(o => [o.id, o]));
+  const rank = { P: 0, L: 1, S: 1, C: 2 }, key = { P: 'P', L: 'L', S: 'L', C: 'C' };
+  /* 고른 순서를 없앤다: 종류 → 만든 순서 */
+  const canon = objs => [...objs].sort((a, b) => rank[a.t] - rank[b.t] || (a.id ?? 0) - (b.id ?? 0));
+  const opsFor = objs => {
+    if (objs.length === 1) { const t = objs[0].t; return ops.filter(o => o.kinds === '*' || o.kinds === t || (o.kinds === 'X' && isLine(objs[0]))); }
+    const k = objs.map(o => key[o.t]).join('');
+    return ops.filter(o => o.kinds === k && k.length > 1);
+  };
+  const checkInput = (o, v) => {
+    for (const f of o.input) {
+      const x = v[f.key];
+      if (typeof x !== 'number' || !isFinite(x)) return `${jo(f.label.replace(/\(.*\)| n$/, ''), '을/를')} 숫자로 넣어 주세요.`;
+      if (f.int && (x % 1 || x < f.min || x > f.max)) return `${f.min}부터 ${f.max}까지의 자연수를 넣어 주세요.`;
+      if (!f.any && x <= 0) return `${jo(f.label, '은/는')} 0보다 커야 해요.`;
+    }
+    return null;
+  };
+  /* 결과: {slots:[도형|null], bad:null|{kind,msg,who}} — bad는 하나도 만들 수 없을 때의 이유 */
+  const evaluate = (o, objs, v = {}) => {
+    const n = objs.length, fail = (kind, msg, who) => ({ slots: [], bad: { kind, msg, who: (who || objs.map((_, i) => i)).map(i => objs[i].id) } });
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const a = objs[i], b = objs[j];
+      if (same(a, b)) return fail('이미 있음', `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 같은 자리에 겹쳐 있어요.`, [i, j]);
+      if (collin(a, b)) return fail('무수히 많음', `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 한 직선 위에 있어서 하나로 정해지지 않아요.`, [i, j]);
+    }
+    const inp = checkInput(o, v);
+    if (inp) return fail('조건이 안 맞음', inp, []);
+    const raw = o.run(objs, v), seen = [];
+    let self = false;
+    const slots = raw.map(g => {
+      if (!g || g.t === 'T' && !g.s.every(s => len(s) > EPS)) return null;
+      if (objs.some(x => same(g, x) || (g.t === 'L' && x.t === 'S' && o.id !== '1-8' && collin(g, x)))) { self = true; return null; }
+      if (seen.some(x => same(x, g))) return null;
+      seen.push(g); return g;
+    });
+    if (seen.length) return { slots, raw, bad: null };
+    if (raw.inf) { const w = o.why && o.why(objs, v); return w && w[0] === '무수히 많음' ? { raw, ...fail(...w) } : { raw, ...fail('무수히 많음', '조건에 맞는 것이 무수히 많아 하나로 정해지지 않아요.') }; }
+    const w = o.why && o.why(objs, v);
+    return { raw, ...(w ? fail(...w) : self ? fail('이미 있음', '결과가 고른 것과 똑같아요.') : fail('없음', FIT)) };
+  };
+  return { ops, byId, canon, opsFor, evaluate, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+})();
+if (typeof module !== 'undefined') module.exports = Geo;
