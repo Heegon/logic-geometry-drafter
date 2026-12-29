@@ -1,50 +1,62 @@
 {
-const G = Geo, $ = id => document.getElementById(id), cv = $('cv');
+const G = Geo, $ = id => document.getElementById(id), cv = $('cv'), TAU = 2 * Math.PI;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const f1 = n => String(+n.toFixed(2));
 
 /* ───── 문서: 만든 순서대로의 목록. 좌표는 매번 다시 계산한다 ─────
-   {id,name,op:'free'|'on'|'end'|항목번호, par:[id], v:{}, slot, part, ext, hid} */
-let doc = [], nextId = 1, geo = new Map(), sel = [], open = null, mode = 'sel', vals = {}, pickLen = null, grid = true;
-let undo = [], redo = [], view = { x: 0, y: 0, k: 42 }, tipT, flash = [], hover = null;
+   {id,name,op,par:[id],v:{},slot,part,hid} — op: 'free'|'on'|'end'|'xf'(이동·회전·대칭)|항목번호
+   full:true 무한 직선이나 완전한 원으로 보임(우클릭) · rng:[끝,끝] 다듬어서 정한 구간 */
+const VER = 2;
+let doc = [], nextId = 1, raw = new Map(), geo = new Map(), sel = [], open = null, mode = 'sel', vals = {}, pickLen = null;
+let opts = { grid: true, snap: true, gsnap: false, keep: true };
+let undo = [], redo = [], view = { x: 0, y: 0, k: 42 }, tipT, flash = [], hover = null, cands = [], hot = [], mark = null, T = null, live = null;
 
+/* 다듬은 구간은 나중에 만든 도형을 기준으로 삼을 수도 있어서, 값이 멈출 때까지 다시 계산한다 */
 const calc = () => {
-  geo = new Map();
-  const get = id => geo.get(id);
-  for (const o of doc) {
-    let g = null; const ps = o.par.map(get);
-    if (o.op === 'free') g = G.P(o.x, o.y);
-    else if (ps.every(Boolean)) {
-      if (o.op === 'on') g = onPoint(ps[0], o.k);
-      else if (o.op === 'end') g = G.ends(ps[0])[o.slot];
-      else {
-        const v = real(o.v);
-        if (v) {
-          const r = G.evaluate(G.byId[o.op], G.canon(ps), v), s = r.bad ? null : (r.raw[o.slot] || null);
-          g = s && (o.part != null ? s.s && s.s[o.part] : s);
-          if (g && g.ext && !o.ext) g = null;
-        }
-      }
+  let prev = new Map(), last = '';
+  const anyRng = doc.some(o => o.rng);
+  for (let n = 0; n < (anyRng ? 6 : 1); n++) {
+    raw = new Map(); geo = new Map();
+    for (const o of doc) {
+      let g = base(o); if (!g) continue;
+      g = { ...g, id: o.id, name: o.name }; raw.set(o.id, g);
+      if (o.rng) g = { ...G.ranged(g, o.rng, id => geo.get(id) || prev.get(id)), id: o.id, name: o.name };
+      if (o.full) g = G.widen(g);
+      geo.set(o.id, g);
     }
-    if (g) geo.set(o.id, { ...g, id: o.id, name: o.name });
+    if (!anyRng) break;
+    const now = JSON.stringify([...geo.values()].map(g => [g.r, g.arc, g.x1, g.y1, g.x2, g.y2, g.x, g.y])); if (now === last) break;
+    last = now; prev = geo;
   }
+};
+const base = o => {
+  if (o.op === 'free') return G.P(o.x, o.y);
+  const ps = o.par.map(id => geo.get(id)); if (!ps.every(Boolean)) return null;
+  if (o.op === 'on') return onPoint(raw.get(o.par[0]), o.k);
+  if (o.op === 'end') { const r = raw.get(o.par[0]); return r.t === 'S' ? G.ends(r)[o.slot] : null; }
+  if (o.op === 'xf') return G.xform(ps[0], ps.slice(1), o.v);
+  const v = real(o.v), op = G.byId[o.op]; if (!v) return null;
+  const objs = G.canon(ps), r = G.evaluate(op, objs, v), s = r.bad ? null : r.raw[o.slot];
+  if (!s) return null;
+  return G.dress(op, objs, o.part != null ? s.s && s.s[o.part] : s);
 };
 /* 값 자리에 선분을 찍었으면 그 길이를 쓴다 */
 const real = v => {
   const r = {};
-  for (const k in v) { if (v[k] && v[k].ref) { const s = geo.get(v[k].ref); if (!s) return null; r[k] = G.len(s); } else r[k] = v[k]; }
+  for (const k in v) { if (v[k] && v[k].ref) { const s = geo.get(v[k].ref); if (!s || s.t !== 'S') return null; r[k] = G.len(s); } else r[k] = v[k]; }
   return r;
 };
-const onPoint = (g, k) => g.t === 'C' ? G.P(g.x + g.r * Math.cos(k), g.y + g.r * Math.sin(k)) : g.t === 'S' ? G.P(g.x1 + k * (g.x2 - g.x1), g.y1 + k * (g.y2 - g.y1)) : G.P(g.x + k * g.dx, g.y + k * g.dy);
-const param = (g, p) => g.t === 'C' ? Math.atan2(p.y - g.y, p.x - g.x) : g.t === 'S' ? Math.max(0, Math.min(1, ((p.x - g.x1) * (g.x2 - g.x1) + (p.y - g.y1) * (g.y2 - g.y1)) / G.len(g) ** 2)) : (p.x - g.x) * g.dx + (p.y - g.y) * g.dy;
+const onPoint = (g, k) => g.t === 'S' ? G.P(g.x1 + k * (g.x2 - g.x1), g.y1 + k * (g.y2 - g.y1)) : G.at1(g, k);
+const param = (g, p) => g.t === 'S' ? G.par1(g, p) / G.len(g) : G.par1(g, p);
 const byId = id => doc.find(o => o.id === id);
 const refs = o => [...o.par, ...Object.values(o.v || {}).map(x => x && x.ref).filter(Boolean)];
 const visible = () => doc.filter(o => !o.hid && geo.has(o.id));
+const specs = o => o.full ? [null, null] : o.rng || [{ d: 0 }, { d: 1 }];
 
 const save = () => { try { localStorage.setItem('logic-geo-1', JSON.stringify(state())); } catch {} };
-const state = () => ({ doc, nextId, view, grid });
+const state = () => ({ ver: VER, doc, nextId, view, opts });
 const snap = () => { undo.push(JSON.stringify([doc, nextId])); if (undo.length > 200) undo.shift(); redo = []; };
-const go = (from, to) => { if (!from.length) return; $('tip').innerHTML = ''; to.push(JSON.stringify([doc, nextId])); [doc, nextId] = JSON.parse(from.pop()); sel = []; open = null; pickLen = null; all(); };
+const go = (from, to) => { if (!from.length) return; $('tip').innerHTML = ''; to.push(JSON.stringify([doc, nextId])); [doc, nextId] = JSON.parse(from.pop()); sel = []; open = null; pickLen = null; live = null; if (T) reset(); all(); };
 
 const naming = t => {
   const used = new Set(doc.map(o => o.name));
@@ -53,42 +65,70 @@ const naming = t => {
   for (let i = 0; ; i++) { const n = base[i % 26] + (i >= 26 ? Math.floor(i / 26) : ''); if (!used.has(n)) return n; }
 };
 const add = (o, t) => { const n = { id: nextId++, name: naming(t), v: {}, ...o }; doc.push(n); return n.id; };
+/* 같은 것이 이미 있으면 새로 만들지 않는다. 두 끝이 정해진 선분은 끝까지 같아야 같은 것 */
 const existing = g => visible().find(o => G.same(geo.get(o.id), g));
 const say = m => { $('tip').innerHTML = `<span>${esc(m)}</span>`; clearTimeout(tipT); tipT = setTimeout(() => { $('tip').innerHTML = ''; }, 4200); };
+const blink = (ids, ms = 1400) => { flash = ids; setTimeout(() => { flash = []; draw(); }, ms); };
+const names = ids => ids.map(i => geo.has(i) ? G.nm(geo.get(i)) : '').filter(Boolean).join(', ');
+/* 뜻이 있는 끝에는 점도 함께 생긴다 */
+const addEnds = id => { calc(); const g = raw.get(id); if (!g || g.t !== 'S') return; G.ends(g).forEach((p, k) => { if (!existing(p)) { add({ op: 'end', par: [id], slot: k }, 'P'); calc(); } }); };
 
 /* 후보에서 고른 자리들을 실제 객체로 만든다 */
-const make = (op, slots) => {
+const make = (op, slots, full) => {
   const objs = selObjs(), v = { ...vals[op.id] }, r = G.evaluate(op, objs, real(v) || {}), ids = [], had = [];
   if (r.bad) return;
   snap();
   for (const i of slots) {
-    const g = r.slots[i], parts = g.t === 'T' ? g.s.map((s, part) => [s, part]) : [[g, null]];
+    const g = r.slots[i], parts = g.t === 'T' ? g.s.map((s, part) => [s, part]) : [[G.dress(op, objs, g), null]];
     for (const [s, part] of parts) {
       const e = existing(s);
-      if (e) { had.push(e.id); continue; }
-      const id = add({ op: op.id, par: objs.map(o => o.id), v, slot: i, ...(part != null && { part }), ...(g.ext && { ext: true }) }, s.t);
-      ids.push(id);
-      if (s.t === 'S') { calc(); G.ends(s).forEach((p, k) => { if (!existing(p)) { add({ op: 'end', par: [id], slot: k }, 'P'); calc(); } }); }
-      else calc();
+      if (e) { had.push(e.id); if (full && s.t !== 'P') e.full = true; continue; }
+      const id = add({ op: op.id, par: objs.map(o => o.id), v, slot: i, ...(part != null && { part }), ...(full && s.t !== 'P' && { full: true }) }, s.t);
+      ids.push(id); addEnds(id);
     }
   }
-  if (!ids.length) { undo.pop(); flash = had; sel = []; open = null; say('이미 그려져 있어요: ' + had.map(i => G.nm(geo.get(i))).join(', ')); }
-  else { flash = ids; sel = []; open = null; say('만들었어요: ' + ids.map(i => G.nm(geo.get(i))).join(', ')); }
-  setTimeout(() => { flash = []; draw(); }, 1400);
+  calc(); sel = []; open = null;
+  if (!ids.length) { if (!full) undo.pop(); blink(had); say('이미 그려져 있어요: ' + names(had)); }
+  else { blink(ids); say('만들었어요: ' + names(ids)); }
   all();
 };
 
-const selObjs = () => G.canon(sel.map(i => geo.get(i)).filter(Boolean));
+const selObjs = () => G.canon(sel.map(i => geo.get(i)).filter(Boolean).map(G.asSeen));
 const toggle = id => {
   if (pickLen) {
     const g = geo.get(id);
-    if (g.t !== 'S') return say('길이로 쓰려면 선분을 골라 주세요.');
+    if (g.t !== 'S' || g.full) return say('길이로 쓰려면 두 끝이 정해진 선분을 골라 주세요.');
     vals[pickLen.op][pickLen.key] = { ref: id }; pickLen = null; return all();
   }
   if (sel.includes(id)) sel = sel.filter(x => x !== id);
   else if (sel.length === 3) return say('한 번에 3개까지 고를 수 있어요.');
   else sel = [...sel, id];
   open = null; all();
+};
+/* 우클릭: 선분 ↔ 무한 직선, 호 ↔ 완전한 원 */
+const stretch = ids => {
+  const cs = ids.map(byId).filter(o => geo.get(o.id).t !== 'P'); if (!cs.length) return;
+  snap(); const same = [];
+  cs.forEach(o => { if (o.full) { delete o.full; calc(); const g = geo.get(o.id); if ((g.t === 'C' && !g.arc) || (g.t === 'L' && !g.r)) same.push(o.id); } else { const g = geo.get(o.id); if ((g.t === 'C' && !g.arc) || (g.t === 'L' && !g.r)) same.push(o.id); else o.full = true; } });
+  calc(); if (same.length === cs.length) { undo.pop(); say(`${names(same)}: 줄여 보일 구간이 정해져 있지 않아요. 다듬기로 자를 수 있어요.`); } else say(names(cs.map(o => o.id)) + ' 모양으로 바꿨어요.');
+  all();
+};
+
+/* ───── 작도판에 보일 모든 후보 ───── */
+const findCands = () => {
+  cands = [];
+  if (mode !== 'sel' || !sel.length || pickLen) return;
+  const objs = selObjs(), list = open ? [G.byId[open]] : G.opsFor(objs).filter(o => !o.input.length);
+  for (const op of list) {
+    const v = op.input.length ? real(vals[op.id] || {}) : {}; if (!v) continue;
+    const r = G.evaluate(op, objs, v); if (r.bad) continue;
+    r.slots.forEach((g0, slot) => {
+      if (!g0) return; const g = G.dress(op, objs, g0);
+      if (!open && (g.t === 'T' ? g.s.every(existing) : existing(g))) return;
+      if (!open && cands.some(c => G.same(c.g, g))) return;
+      cands.push({ op, slot, g, title: op.name + (g0.lab ? ` · ${g0.lab}` : '') + (g0.ext ? ' · 연장하면 만나는 점' : '') });
+    });
+  }
 };
 
 /* ───── 그리기 ───── */
@@ -99,23 +139,57 @@ const inv = (px, py) => ({ x: view.x + (px - W() / 2) / view.k, y: view.y - (py 
 const shape = (g, fx, fy, k, w, h, at, r = 5) => {
   if (g.t === 'T') return g.s.map(s => shape(s, fx, fy, k, w, h, at, r)).join('');
   if (g.t === 'P') return `<circle cx="${fx(g.x)}" cy="${fy(g.y)}" r="${r}" ${at.replace(/fill="none"/, 'fill="currentColor"')}/>`;
+  if (g.t === 'S' && g.full) g = G.li(g);
   if (g.t === 'S') return `<line x1="${fx(g.x1)}" y1="${fy(g.y1)}" x2="${fx(g.x2)}" y2="${fy(g.y2)}" ${at}/>`;
+  if (g.t === 'C' && g.arc) {
+    const [a, s] = g.arc, q = t => { const p = G.at1(g, t); return `${fx(p.x)} ${fy(p.y)}`; };
+    if (g.r * k < 20000) return `<path d="M${q(a)}A${g.r * k} ${g.r * k} 0 ${s > Math.PI ? 1 : 0} 0 ${q(a + s)}" ${at}/>`;
+    return `<path d="M${Array.from({ length: 121 }, (_, i) => q(a + s * i / 120)).join('L')}" ${at}/>`;
+  }
   if (g.t === 'C' && g.r * k < 20000) return `<circle cx="${fx(g.x)}" cy="${fy(g.y)}" r="${g.r * k}" ${at}/>`;
   let x = fx(g.x), y = fy(g.y), dx = g.dx, dy = -g.dy;
   if (g.t === 'C') { /* 아주 큰 원은 화면 근처에서 접선으로 근사 */ const a = Math.atan2(h / 2 - y, w / 2 - x); x += g.r * k * Math.cos(a); y += g.r * k * Math.sin(a); dx = -Math.sin(a); dy = Math.cos(a); }
-  const t = (w / 2 - x) * dx + (h / 2 - y) * dy, m = w + h; x += t * dx; y += t * dy;
-  return `<line x1="${x - m * dx}" y1="${y - m * dy}" x2="${x + m * dx}" y2="${y + m * dy}" ${at}/>`;
+  const t = (w / 2 - x) * dx + (h / 2 - y) * dy, m = w + h; let lo = t - m, hi = t + m;
+  if (g.t === 'L' && g.r) { lo = Math.max(lo, g.r[0] * k); hi = Math.min(hi, g.r[1] * k); if (lo >= hi) return ''; }
+  return `<line x1="${x + lo * dx}" y1="${y + lo * dy}" x2="${x + hi * dx}" y2="${y + hi * dy}" ${at}/>`;
 };
 const big = (g, at, r) => shape(g, X, Y, view.k, W(), H(), at, r);
+const midT = g => g.t === 'C' ? (g.arc ? g.arc[0] + g.arc[1] / 2 : Math.PI / 4) : null;
 const anchor = g => { /* 이름표와 번호를 놓을 자리 (화면 좌표) */
   if (g.t === 'T') return [X((g.s[0].x1 + g.s[1].x1 + g.s[2].x1) / 3), Y((g.s[0].y1 + g.s[1].y1 + g.s[2].y1) / 3)];
   if (g.t === 'P') return [X(g.x) + 9, Y(g.y) - 9];
-  if (g.t === 'S') return [X((g.x1 + g.x2) / 2) + 8, Y((g.y1 + g.y2) / 2) - 8];
-  const inside = p => p[0] > 24 && p[0] < W() - 60 && p[1] > 24 && p[1] < H() - 24;
-  const c = [];
-  if (g.t === 'C') for (let i = 1; i < 24; i++) { const a = Math.PI / 4 + i * Math.PI / 12 * 5; c.push([X(g.x + g.r * Math.cos(a)) + 6, Y(g.y + g.r * Math.sin(a)) - 6]); }
-  else { const o = inv(W() / 2, H() / 2), t = (o.x - g.x) * g.dx + (o.y - g.y) * g.dy, R = Math.min(W(), H()) / view.k; for (const s of [.42, .36, .3, -.42, -.3, .2, -.2, 0]) c.push([X(g.x + (t + s * R) * g.dx) + 6, Y(g.y + (t + s * R) * g.dy) - 6]); }
+  if (g.t === 'S' && !g.full) return [X((g.x1 + g.x2) / 2) + 8, Y((g.y1 + g.y2) / 2) - 8];
+  const inside = p => p[0] > 24 && p[0] < W() - 60 && p[1] > 24 && p[1] < H() - 24, c = [], put = p => c.push([X(p.x) + 6, Y(p.y) - 6]);
+  if (g.t === 'C') { const n = g.arc ? g.arc[1] / 24 : Math.PI / 12 * 5; for (let i = 0; i < 24; i++) put(G.at1(g, midT(g) + (g.arc ? (i % 2 ? 1 : -1) * Math.ceil(i / 2) * n : i * n))); }
+  else if (g.r && isFinite(g.r[0] + g.r[1])) for (const f of [.8, .6, .4, .2, .5]) put(G.at1(g, g.r[0] + f * (g.r[1] - g.r[0])));
+  else { const l = G.li(g), t = G.par1(l, inv(W() / 2, H() / 2)), R = Math.min(W(), H()) / view.k; for (const s of [.42, .36, .3, -.42, -.3, .2, -.2, 0]) { const u = t + s * R; if (!g.r || (u > g.r[0] && u < g.r[1])) put(G.at1(l, u)); } if (!c.length) put(G.at1(l, isFinite(g.r[0]) ? g.r[0] : g.r[1])); }
   return c.find(inside) || c[0];
+};
+const badge = (g, n) => {
+  const ok = ([x, y]) => x > 16 && x < W() - 16 && y > 16 && y < H() - 16, sc = p => [X(p.x), Y(p.y)];
+  if (g.t === 'C') { /* 번호가 겹치지 않게 둘레에서 돌려 놓고, 아주 큰 원은 화면에 보이는 호 위에 놓는다 */
+    if (g.arc) { const [a, s] = g.arc; return [.5, .35, .65, .2, .8, .1, .9].map((f, i) => sc(G.at1(g, a + s * ((f + n * .13) % 1)))).find(ok) || sc(G.at1(g, midT(g))); }
+    const o = inv(W() / 2, H() / 2), a0 = Math.atan2(o.y - g.y, o.x - g.x), st = 40 / (g.r * view.k);
+    const as = [...Array(16).keys()].map(i => n * 2.4 + i * .4).concat([...Array(60).keys()].map(i => a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * st));
+    return as.map(a => sc(G.at1(g, a))).find(ok) || sc(G.at1(g, a0));
+  }
+  if (g.t === 'S') { const p = onPoint(g, .5 + (n % 5 - 2) * .1); return sc(p); }
+  if (g.t === 'L' && g.r) return sc(G.at1(g, g.r[0] + (g.r[1] - g.r[0]) * (n % 2 ? .15 : .85)));
+  const [x, y] = anchor(g); return g.t === 'T' ? [x, y] : [x + 8, y - 8];
+};
+/* 격자, 축, 눈금 숫자 */
+const gridStep = () => { const q = 36 / view.k, p = 10 ** Math.floor(Math.log10(q)); return ([1, 2, 5, 10].find(m => m * p >= q) || 10) * p; };
+const drawGrid = () => {
+  const w = W(), h = H(), g = gridStep(), a = inv(0, h), b = inv(w, 0), ox = X(0), oy = Y(0); let d = '', t = '';
+  const dec = Math.max(0, -Math.floor(Math.log10(g) + 1e-9)), num = n => n.toFixed(dec).replace('-', '−');
+  const ly = Math.min(Math.max(oy + 15, 15), h - 5), right = ox < 34, lx = right ? Math.max(ox + 5, 5) : Math.min(ox - 5, w - 5), at = 'fill="var(--soft)" font-size="13" style="font-weight:400"';
+  for (let i = Math.ceil(a.x / g); i * g < b.x; i++) { const x = X(i * g); d += `M${x} 0V${h}`; if (i) t += `<text x="${x}" y="${ly}" text-anchor="middle" ${at}>${num(i * g)}</text>`; }
+  for (let i = Math.ceil(a.y / g); i * g < b.y; i++) { const y = Y(i * g); d += `M0 ${y}H${w}`; if (i) t += `<text x="${lx}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}" ${at}>${num(i * g)}</text>`; }
+  if (ox > 0 && ox < w && oy > 0 && oy < h) t += `<text x="${ox - 5}" y="${oy + 15}" text-anchor="end" ${at}>0</text>`;
+  const ax = `<path d="M0 ${oy}H${w}M${ox} 0V${h}" stroke="var(--soft)" stroke-width="1.5" fill="none"/>`;
+  if (oy > 0 && oy < h) t += `<text x="${w - 8}" y="${oy - 8}" text-anchor="end" fill="var(--soft)" font-size="15">x</text>`;
+  if (ox > 0 && ox < w) t += `<text x="${ox + 8}" y="16" fill="var(--soft)" font-size="15">y</text>`;
+  return `<path d="${d}" stroke="var(--grid)" stroke-width="1.5" fill="none"/>${ax}<g class="ax">${t}</g>`;
 };
 const cur = () => {
   if (!open) return null;
@@ -123,83 +197,67 @@ const cur = () => {
   return { op, r: v ? G.evaluate(op, objs, v) : { slots: [], bad: { kind: '없음', msg: '길이로 쓴 선분이 사라졌어요.', who: [] } } };
 };
 const draw = () => {
-  const w = W(), h = H(); let s = '';
-  if (grid) {
-    const st = [0.1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 500, 5000].find(x => x * view.k > 26) || 1e5, a = inv(0, h), b = inv(w, 0);
-    let d = '';
-    for (let x = Math.ceil(a.x / st) * st; x < b.x; x += st) d += `M${X(x)} 0V${h}`;
-    for (let y = Math.ceil(a.y / st) * st; y < b.y; y += st) d += `M0 ${Y(y)}H${w}`;
-    s += `<path d="${d}" stroke="var(--grid)" stroke-width="1.5" fill="none"/>`;
-  }
-  const c = cur(), bad = c && c.r.bad ? c.r.bad.who : [], vs = visible();
-  const ord = [...vs].sort((a, b) => (geo.get(a.id).t === 'P') - (geo.get(b.id).t === 'P'));
-  for (const o of ord) if (sel.includes(o.id)) s += big(geo.get(o.id), 'fill="none" stroke="var(--sel)" stroke-width="11" stroke-linecap="round" style="color:var(--sel)"', 8);
+  let s = opts.grid ? drawGrid() : '';
+  const c = cur(), bad = c && c.r.bad ? c.r.bad.who : [], on = T ? [...T.tg, ...T.rf] : sel;
+  const ord = [...visible()].sort((a, b) => (geo.get(a.id).t === 'P') - (geo.get(b.id).t === 'P')), aux = !open && cands.length;
+  for (const o of ord) if (on.includes(o.id)) s += big(geo.get(o.id), 'fill="none" stroke="var(--sel)" stroke-width="11" stroke-linecap="round" style="color:var(--sel)"', 8);
+  /* 선 후보는 그린 것 아래에, 점 후보는 위에 */
+  const cand = (x, i) => { const h = hot.includes(i), str = open || h; return `<g class="cand" data-c="${i}" style="color:var(--new)" opacity="${str ? 1 : .42}">` + big(x.g, `fill="none" stroke="var(--new)" stroke-width="${h ? 3.5 : open ? 2.5 : 1.5}" stroke-dasharray="${x.g.t === 'P' ? 'none' : '7 5'}"`, h ? 7 : open ? 6 : 4.5) + '</g>'; };
+  if (aux) cands.forEach((x, i) => { if (x.g.t !== 'P' && !hot.includes(i)) s += cand(x, i); });
   for (const o of ord) {
-    const g = geo.get(o.id), hot = flash.includes(o.id) || bad.includes(o.id), col = hot ? 'var(--new)' : 'var(--ink)';
-    const free = o.op === 'free' || o.op === 'on';
-    s += g.t === 'P' ? `<circle cx="${X(g.x)}" cy="${Y(g.y)}" r="5.5" fill="${free ? col : 'var(--bg)'}" stroke="${col}" stroke-width="2.5"/>` : big(g, `fill="none" stroke="${col}" stroke-width="${hot ? 3.5 : 2}" stroke-linecap="round"`);
+    const g = geo.get(o.id), hi = flash.includes(o.id) || bad.includes(o.id), col = hi ? 'var(--new)' : 'var(--ink)', free = o.op === 'free' || o.op === 'on';
+    s += g.t === 'P' ? `<circle cx="${X(g.x)}" cy="${Y(g.y)}" r="5.5" fill="${free ? col : 'var(--bg)'}" stroke="${col}" stroke-width="2.5"/>` : big(g, `fill="none" stroke="${col}" stroke-width="${hi ? 3.5 : 2}" stroke-linecap="round"`);
   }
-  for (const o of ord) { const g = geo.get(o.id); if (g.t === 'P' || sel.includes(o.id) || flash.includes(o.id) || hover === o.id || bad.includes(o.id)) { const [x, y] = anchor(g); s += `<text x="${x}" y="${y}" fill="var(--ink)" font-size="16">${esc(o.name)}</text>`; } }
-  if (c && !c.r.bad) {
-    let n = 0; const many = c.r.slots.filter(Boolean).length > 1;
-    c.r.slots.forEach((g, i) => {
-      if (!g) return; n++;
-      s += `<g data-slot="${i}" style="cursor:pointer;color:var(--new)">` + big(g, 'fill="none" stroke="transparent" stroke-width="18"', 14).replace(/fill="currentColor"/g, 'fill="transparent"') + big(g, 'fill="none" stroke="var(--new)" stroke-width="2.5" stroke-dasharray="7 5"', 6);
-      if (many) { const [x, y] = badge(g, n); s += `<circle cx="${x}" cy="${y}" r="13" fill="var(--new)"/><text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" style="stroke:none;fill:var(--bg)">${n}</text>`; }
-      s += '</g>';
-    });
+  for (const o of ord) { const g = geo.get(o.id); if (g.t === 'P' || on.includes(o.id) || flash.includes(o.id) || hover === o.id || bad.includes(o.id)) { const [x, y] = anchor(g); s += `<text x="${x}" y="${y}" fill="var(--ink)" font-size="16">${esc(g.t === 'C' ? G.nm(g) : o.name)}</text>`; } }
+  if (aux) cands.forEach((x, i) => { if (x.g.t === 'P' && !hot.includes(i)) s += cand(x, i); });
+  hot.forEach(i => { if (cands[i]) s += cand(cands[i], i); });
+  if (open) {
+    cands.forEach((x, i) => { if (!hot.includes(i)) s += cand(x, i); });
+    if (cands.length > 1) cands.forEach((q, i) => { const [x, y] = badge(q.g, i + 1); s += `<circle cx="${x}" cy="${y}" r="13" fill="var(--new)"/><text x="${x}" y="${y + 5}" text-anchor="middle" font-size="14" style="stroke:none;fill:var(--bg)">${i + 1}</text>`; });
   }
+  if (mark) { const x = X(mark.p.x), y = Y(mark.p.y); s += `<circle cx="${x}" cy="${y}" r="9" fill="none" stroke="var(--new)" stroke-width="2"/><text x="${x + 14}" y="${y + 22}" fill="var(--new)" font-size="14">${esc(mark.kind)}</text>`; }
+  if (hot.length && hot.xy) { const right = hot.xy[0] > W() - 260; s += `<text x="${hot.xy[0] + (right ? -14 : 16)}" y="${Math.max(18, hot.xy[1] - 14)}" text-anchor="${right ? 'end' : 'start'}" fill="var(--new)" font-size="15">${esc(cands[hot[0]] ? cands[hot[0]].title : '')}${hot.length > 1 ? ` 외 ${hot.length - 1}개` : ''}</text>`; }
   cv.innerHTML = s;
-};
-const badge = (g, n) => {
-  if (g.t === 'C') { /* 번호가 겹치지 않게 둘레에서 돌려 놓고, 아주 큰 원은 화면에 보이는 호 위에 놓는다 */
-    const o = inv(W() / 2, H() / 2), a0 = Math.atan2(o.y - g.y, o.x - g.x), st = 40 / (g.r * view.k), at = a => [X(g.x + g.r * Math.cos(a)), Y(g.y + g.r * Math.sin(a))];
-    const as = [...Array(16).keys()].map(i => n * 2.4 + i * .4).concat([...Array(60).keys()].map(i => a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * st));
-    return as.map(at).find(([x, y]) => x > 16 && x < W() - 16 && y > 16 && y < H() - 16) || at(a0);
-  }
-  if (g.t === 'L') { const o = inv(W() / 2, H() / 2), t = (o.x - g.x) * g.dx + (o.y - g.y) * g.dy, q = (n % 2 ? 1 : -1) * (.2 + .07 * (n % 4)) * Math.min(W(), H()) / view.k; return [X(g.x + (t + q) * g.dx), Y(g.y + (t + q) * g.dy)]; }
-  const [x, y] = anchor(g); return g.t === 'T' ? [x, y] : [x + 8, y - 8];
 };
 /* 후보 옆의 작은 그림 */
 const thumb = (objs, slots) => {
   const box = [], pt = (x, y) => box.push([x, y]);
-  const grow = g => { if (g.t === 'P') pt(g.x, g.y); else if (g.t === 'S') { pt(g.x1, g.y1); pt(g.x2, g.y2); } else if (g.t === 'C') { pt(g.x - g.r, g.y - g.r); pt(g.x + g.r, g.y + g.r); } else if (g.t === 'T') g.s.forEach(grow); };
+  const grow = g => { if (g.t === 'P') pt(g.x, g.y); else if (g.t === 'S') { pt(g.x1, g.y1); pt(g.x2, g.y2); } else if (g.t === 'C') { if (g.arc) for (let i = 0; i < 9; i++) { const p = G.at1(g, g.arc[0] + g.arc[1] * i / 8); pt(p.x, p.y); } else { pt(g.x - g.r, g.y - g.r); pt(g.x + g.r, g.y + g.r); } } else if (g.t === 'L' && g.r && isFinite(g.r[0] + g.r[1])) g.r.forEach(t => { const p = G.at1(g, t); pt(p.x, p.y); }); else if (g.t === 'T') g.s.forEach(grow); };
   const span = () => { const a = [0, 1].map(i => [Math.min(...box.map(p => p[i])), Math.max(...box.map(p => p[i]))]); return [(a[0][0] + a[0][1]) / 2, (a[1][0] + a[1][1]) / 2, Math.max(a[0][1] - a[0][0], a[1][1] - a[1][0], .5)]; };
   objs.forEach(grow);
-  const lines = objs.filter(g => g.t === 'L');
-  if (lines.length > 1) { for (let i = 1; i < lines.length; i++) { const r = G.byId['선선-1'].run([lines[0], lines[i]])[0]; if (r) pt(r.x, r.y); else pt(lines[i].x, lines[i].y); } }
+  const lines = objs.filter(g => g.t === 'L' && !(g.r && isFinite(g.r[0] + g.r[1])));
+  if (lines.length > 1) { for (let i = 1; i < lines.length; i++) { const r = G.meet(lines[0], lines[i])[0]; if (r) pt(r.x, r.y); else pt(lines[i].x, lines[i].y); } }
   if (lines.length) { const c = box.length ? span() : [lines[0].x, lines[0].y]; lines.forEach(l => { const f = G.foot({ x: c[0], y: c[1] }, l); pt(f.x, f.y); }); }
-  let [x, y, d] = span(); const base = [x, y, Math.max(d, 1.5)];
-  slots.forEach(g => { if (g.t === 'C' && g.r > base[2] * 1.6) return; grow(g); });
-  [x, y, d] = span(); if (d > base[2] * 3.2 || d < 1) { d = base[2] * 1.6; x = base[0]; y = base[1]; }
+  let [x, y, d] = span(); const b0 = [x, y, Math.max(d, 1.5)];
+  slots.forEach(g => { if (g.t === 'C' && !g.arc && g.r > b0[2] * 1.6) return; grow(g); });
+  [x, y, d] = span(); if (d > b0[2] * 3.2 || d < 1) { d = b0[2] * 1.6; x = b0[0]; y = b0[1]; }
   const k = 48 / d, fx = q => 32 + (q - x) * k, fy = q => 32 - (q - y) * k;
   return `<svg viewBox="0 0 64 64" aria-hidden="true">${objs.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.5"', 2.6)).join('')}<g style="color:var(--new)">${slots.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.8"', 3)).join('')}</g></svg>`;
 };
 
 /* ───── 오른쪽 목록 ───── */
-const info = g => g.t === 'S' ? ` · 길이 ${f1(G.len(g))}` : g.t === 'C' ? ` · 반지름 ${f1(g.r)}` : g.t === 'P' ? ` (${f1(g.x)}, ${f1(g.y)})` : '';
-const defs = op => { vals[op.id] ||= Object.fromEntries(op.input.map(f => [f.key, f.def])); for (const f of op.input) { const x = vals[op.id][f.key]; if (x && x.ref && !geo.has(x.ref)) vals[op.id][f.key] = f.def; } return vals[op.id]; };
+const info = g => g.t === 'S' && !g.full ? ` · 길이 ${f1(G.len(g))}` : g.t === 'C' ? ` · 반지름 ${f1(g.r)}` : g.t === 'P' ? ` (${f1(g.x)}, ${f1(g.y)})` : '';
+const defs = op => { vals[op.id] ||= Object.fromEntries(op.input.map(f => [f.key, f.def])); for (const f of op.input) { const x = vals[op.id][f.key]; if (x && x.ref && !(geo.get(x.ref) && geo.get(x.ref).t === 'S')) vals[op.id][f.key] = f.def; } return vals[op.id]; };
 const panel = () => {
-  const objs = selObjs(); sel = sel.filter(i => geo.has(i));
-  $('sel').innerHTML = objs.length ? `<div class="chips">${objs.map(g => `<button class="chip" data-un="${g.id}" aria-label="${esc(G.nm(g))} 고르기 취소">${esc(G.nm(g))}${esc(info(g))} ✕</button>`).join('')}</div>` : '<p>점, 선, 원을 3개까지 골라 보세요.</p>';
+  if (T) return toolPanel();
+  const objs = selObjs(), curves = objs.filter(g => g.t !== 'P');
+  $('sel').innerHTML = objs.length ? `<div class="chips">${objs.map(g => `<button class="chip" data-un="${g.id}" aria-label="${esc(G.nm(g))} 고르기 취소">${esc(G.nm(g))}${esc(info(g))} ✕</button>`).join('')}</div>${curves.length ? `<button class="alt wide" id="stretch">${curves.every(g => byId(g.id).full) ? '선분·호로 줄이기' : '직선·원으로 늘리기'}</button>` : ''}` : '<p>점, 선, 원을 3개까지 골라 보세요.</p>';
   if (!objs.length) {
-    $('list').innerHTML = `<h2>시작하기</h2><div class="start"><ul><li>‘점 찍기’를 누르고 빈 곳을 누르면 점이 생겨요. 선이나 원을 누르면 그 위에 붙은 점이 생겨요.</li><li>‘고르기’에서 객체를 누르면 만들 수 있는 것이 모두 나와요. 고르는 순서는 상관없어요.</li><li>속이 찬 점은 끌어서 움직일 수 있고, 그 점으로 만든 것도 함께 움직여요.</li></ul></div>`;
+    $('list').innerHTML = `<h2>시작하기</h2><div class="start"><ul><li>‘점 찍기’를 누르고 작도판을 누르면 점이 생겨요. 스냅을 켜 두면 교점, 중점, 중심, 선 위에 붙어요.</li><li>‘고르기’에서 객체를 누르면 만들 수 있는 것이 모두 보조선으로 나타나요. 원하는 보조선이나 점을 누르면 그려져요. 고르는 순서는 상관없어요.</li><li>선은 선분, 원은 호로 생겨요. 우클릭하거나 길게 누르면 무한한 직선과 완전한 원으로 바뀌어요.</li><li>속이 찬 점은 끌어서 움직일 수 있고, 그 점으로 만든 것도 함께 움직여요.</li></ul></div>`;
     return;
   }
   const A = [], B = [], Z = [];
   for (const op of G.opsFor(objs)) {
-    const v = defs(op), rv = real(v), r = rv ? G.evaluate(op, objs, rv) : null;
+    const v = defs(op), r = G.evaluate(op, objs, real(v) || {});
     (op.input.length ? B : r.bad ? Z : A).push([op, r]);
   }
   const row = ([op, r]) => {
-    const on = open === op.id, gs = r.bad ? [] : r.slots.filter(Boolean), need = op.input.length;
+    const on = open === op.id, gs = r.bad ? [] : r.slots.filter(Boolean).map(g => G.dress(op, objs, g)), need = op.input.length;
     if (r.bad && !need) return `<div class="op no${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}"><span><b>${esc(op.name)}</b><i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i></span></button></div>`;
     const ext = gs.length && gs.every(g => g.ext);
-    return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : ext ? '<i>선분끼리는 닿지 않지만 연장하면 만나요. 연장선의 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
+    return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
   };
-  const nm = objs.map(G.nm).join(', ');
   $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '');
-  $('list').setAttribute('aria-label', nm + '(으)로 만들 수 있는 것');
 };
 const more = (op, r, gs) => {
   const v = vals[op.id]; let h = '';
@@ -213,50 +271,273 @@ const outs = (r, gs) => {
   return `<p>원하는 것을 작도판이나 여기에서 고르세요.</p><div class="outs">${r.slots.map((g, i) => g ? `<button class="alt" data-make="${i}">${++n}${g.lab ? ' · ' + esc(g.lab) : ''}${g.ext ? ' · 연장선' : ''}</button>` : '').join('')}<button class="go" data-make="all">모두 만들기</button></div>`;
 };
 const how = o => {
-  const n = i => { const g = byId(i); return g ? (g.name.startsWith('원') ? g.name : g.name) : '?'; };
+  const n = i => geo.has(i) ? (geo.get(i).t === 'C' ? G.nm(geo.get(i)) : geo.get(i).name) : byId(i) ? byId(i).name : '?', cut = o.rng ? ' · 다듬음' : '';
   if (o.op === 'free') return '찍은 점';
   if (o.op === 'on') return `${n(o.par[0])} 위의 점`;
   if (o.op === 'end') return `${n(o.par[0])}의 끝점`;
+  if (o.op === 'xf') { const [a, ...r] = o.par.map(n), v = o.v, m = v.m > 1 ? `, ${v.m}번째` : ''; return (v.k === 't' ? `${a} → 이동 (${r.length ? `${r[0]}→${r[1]}` : `${v.x}, ${v.y}`}${m})` : v.k === 'r' ? `${a} → 회전 (중심 ${r[0]}, ${r.length > 1 ? `${r[1]}→${r[2]}` : v.a + '°'}${m})` : `${a} → ${v.k === 'm' ? '선대칭 (축' : '점대칭 (중심'} ${r[0]})`) + cut; }
   const v = Object.entries(o.v || {}).map(([k, x]) => { const f = G.byId[o.op].input.find(f => f.key === k); return f ? `${f.label.replace('(°)', '')} ${x.ref ? n(x.ref) + '의 길이' : x + (/°/.test(f.label) ? '°' : '')}` : ''; }).filter(Boolean);
-  return `${o.par.map(n).join(', ')} → ${G.byId[o.op].name}${v.length ? ` (${v.join(', ')})` : ''}`;
+  return `${o.par.map(n).join(', ')} → ${G.byId[o.op].name}${v.length ? ` (${v.join(', ')})` : ''}${cut}`;
 };
 const hist = () => {
-  $('hist').innerHTML = doc.length ? `<h2>작도 순서 <small>${doc.length}개</small></h2><ol class="steps">${doc.map(o => `<li><button data-step="${o.id}" class="${sel.includes(o.id) ? 'on ' : ''}${o.hid || !geo.has(o.id) ? 'hid' : ''}"><b>${esc(o.name)}</b><span>${esc(how(o))}${!geo.has(o.id) ? ' · 지금 위치에서는 만들 수 없음' : o.hid ? ' · 숨김' : ''}</span></button></li>`).join('')}</ol>` : '';
+  $('hist').innerHTML = doc.length ? `<h2>작도 순서 <small>${doc.length}개</small></h2><ol class="steps">${doc.map(o => `<li><button data-step="${o.id}" class="${(T ? [...T.tg, ...T.rf] : sel).includes(o.id) ? 'on ' : ''}${o.hid || !geo.has(o.id) ? 'hid' : ''}"><b>${esc(geo.has(o.id) && geo.get(o.id).t === 'C' ? G.nm(geo.get(o.id)) : o.name)}</b><span>${esc(how(o))}${!geo.has(o.id) ? ' · 지금 위치에서는 만들 수 없음' : o.hid ? ' · 숨김' : ''}</span></button></li>`).join('')}</ol>` : '';
 };
+const press = (id, on) => $(id).setAttribute('aria-pressed', !!on);
 const bar = () => {
-  $('mSel').setAttribute('aria-pressed', mode === 'sel'); $('mPt').setAttribute('aria-pressed', mode === 'pt'); $('grid').setAttribute('aria-pressed', grid);
-  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('del').disabled = $('hide').disabled = !sel.length; $('showAll').disabled = !doc.some(o => o.hid); $('clear').disabled = !doc.length;
+  press('mSel', mode === 'sel'); press('mPt', mode === 'pt'); press('grid', opts.grid); press('snap', opts.snap); press('gsnap', opts.gsnap);
+  document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', !!T && T.id === b.dataset.tool));
+  $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('hide').disabled = !sel.length; $('showAll').disabled = !doc.some(o => o.hid); $('clear').disabled = !doc.length;
   cv.classList.toggle('pt', mode === 'pt');
 };
-const all = () => { calc(); sel = sel.filter(i => geo.has(i)); panel(); hist(); bar(); draw(); save(); };
+const all = () => { calc(); sel = sel.filter(i => geo.has(i)); hot = []; shut(); findCands(); panel(); hist(); bar(); draw(); save(); };
+
+/* ───── 스냅: 점 → 끝점·중점·중심·교점 → 선 위 → 격자 ───── */
+const curveDist = (g, p) => {
+  if (g.t === 'P') return G.dist(g, p);
+  if (g.t === 'T') return Math.min(...g.s.map(s => curveDist(s, p)));
+  if (g.t === 'C') { if (!g.arc || G.norm(G.par1(g, p) - g.arc[0]) <= g.arc[1]) return Math.abs(G.dist(g, p) - g.r); return Math.min(...[0, g.arc[1]].map(t => G.dist(G.at1(g, g.arc[0] + t), p))); }
+  const l = G.li(g), t = G.par1(l, p), [a, b] = g.t === 'S' ? (g.full ? [-Infinity, Infinity] : [0, G.len(g)]) : g.r || [-Infinity, Infinity];
+  return G.dist(G.at1(l, Math.max(a, Math.min(b, t))), p);
+};
+const keyPts = o => {
+  const g = geo.get(o.id), r = raw.get(o.id), on = (p, kind) => ({ p, kind, o: { op: 'on', par: [o.id], k: param(r, p) } }), whole = !o.rng;
+  if (g.t === 'S' && !g.full) return [...G.ends(g).map((p, k) => whole && r.t === 'S' ? { p, kind: '끝점', o: { op: 'end', par: [o.id], slot: k } } : on(p, '끝점')), { p: onPoint(g, .5), kind: '중점', o: { op: '1-4', par: [o.id], slot: 0 } }];
+  if (g.t === 'L' && g.r) return g.r.filter(isFinite).map(t => on(G.at1(g, t), '끝점'));
+  if (g.t !== 'C') return [];
+  const c = { p: G.P(g.x, g.y), kind: '중심', o: { op: '1-10', par: [o.id], slot: 0 } };
+  return [c, ...(g.arc ? [[0, '끝점'], [1, '끝점'], [.5, '중점']].map(([f, n]) => on(G.at1(g, g.arc[0] + f * g.arc[1]), n)) : [0, 1, 2, 3].map(i => on(G.at1(g, i * Math.PI / 2), '사분점')))];
+};
+const snapAt = (px, py, touch) => {
+  const p = inv(px, py), tol = (touch ? 18 : 11) / view.k; let best = null, bd = tol;
+  if (opts.snap) {
+    const vis = visible(), tryIt = (q, d = G.dist(q.p, p)) => { if (d < bd) { bd = d; best = q; } };
+    const curves = vis.filter(o => geo.get(o.id).t !== 'P');
+    curves.forEach(o => keyPts(o).forEach(q => tryIt(q)));
+    const near = curves.filter(o => curveDist(geo.get(o.id), p) < tol * 1.6).slice(0, 12);
+    for (let i = 0; i < near.length; i++) for (let j = i + 1; j < near.length; j++) {
+      const [a, b] = G.canon([geo.get(near[i].id), geo.get(near[j].id)]), op = a.t === 'C' ? '원원-1' : b.t === 'C' ? '선원-1' : '선선-1';
+      G.meet(a, b).forEach((q, slot) => { if (q && G.within(a, q) && G.within(b, q)) tryIt({ p: q, kind: '교점', o: { op, par: [a.id, b.id], slot } }); });
+    }
+    let pd = tol; for (const o of vis) { const g = geo.get(o.id); if (g.t === 'P') { const d = G.dist(g, p); if (d < pd && d <= bd + tol * .35) { pd = d; best = { p: g, kind: '점', id: o.id }; } } }
+    if (best) return best;
+    let od = tol * .7; for (const o of near) { const d = curveDist(geo.get(o.id), p); if (d < od) { od = d; const r = raw.get(o.id); best = { p: onPoint(r, param(r, p)), kind: '선 위', o: { op: 'on', par: [o.id], k: param(r, p) } }; } }
+    if (best) return best;
+  }
+  if (opts.gsnap) { const s = gridStep(); return { p: G.P(Math.round(p.x / s) * s, Math.round(p.y / s) * s), kind: '격자' }; }
+  return { p: G.P(p.x, p.y), kind: '' };
+};
+/* 점 찍기. 이미 있으면 그 점을 돌려준다 */
+const place = q => { const e = q.id || (existing(G.P(q.p.x, q.p.y)) || {}).id; if (e) return e; const id = add(q.o || { op: 'free', par: [], x: q.p.x, y: q.p.y }, 'P'); calc(); return id; };
+
+/* ───── 편집: 대상을 먼저, 기준을 나중에 ───── */
+const TOOLS = {
+  trimM: { name: '서로 다듬기', tip: '두 선이나 원을 서로의 교점까지 다듬어요. 누른 쪽이 남고, 모자라면 늘어나요. 점을 고르면 그 점에서 잘라요.' },
+  trim1: { name: '한쪽 다듬기', tip: '다듬을 것을 남길 쪽에서 누르고, 기준이 되는 선·원·점을 누르세요. 기준은 그대로 남아요.', group: true },
+  brk: { name: '끊기', tip: '끊을 선이나 원을 누르고, 기준이 되는 선·원·점을 누르세요. 나누기만 하고 지우지 않아요.', group: true },
+  join: { name: '합치기', tip: '같은 직선 위의 두 선, 또는 같은 원 위의 두 호를 하나로 이어요. 먼저 고른 것의 이름이 남아요.' },
+  move: { name: '이동', tip: '옮길 것을 누르고, 기준점과 목표점을 차례로 누르거나 옮길 거리를 넣으세요.', group: true, pts: true },
+  rotate: { name: '회전', tip: '돌릴 것과 회전 중심을 누르고, 각도를 넣거나 점·선 2개로 각도를 정하세요.', group: true, pts: true },
+  mirror: { name: '대칭', tip: '뒤집을 것을 누르고, 대칭축이 될 선이나 대칭 중심이 될 점을 누르세요.', group: true, pts: true },
+  del: { name: '삭제', tip: '지울 것을 누르세요. 그것으로 만든 것도 함께 지워져요.' },
+};
+let nums = { move: { x: 3, y: 0, n: 1 }, rotate: { a: 90, n: 1 } };
+const startTool = id => {
+  const pre = !T && sel.length && TOOLS[id].group && id !== 'trim1' ? sel.filter(i => TOOLS[id].pts || geo.get(i).t !== 'P') : [];
+  mode = 'ed'; T = { id, tg: pre, rf: [], at: {}, multi: false, next: pre.length > 0 }; sel = []; open = null; pickLen = null; mark = null;
+};
+const reset = () => { T = { id: T.id, tg: [], rf: [], at: {}, multi: T.multi, next: false }; };
+const isP = id => geo.get(id).t === 'P', whole = o => { const g = geo.get(o.id); return g.t === 'C' && !g.arc; };
+const prompt = () => {
+  const { id, tg, rf, next, multi } = T, t = TOOLS[id];
+  if (id === 'trimM') return !tg.length ? (rf.length ? '자를 선이나 원을 남길 쪽에서 누르세요.' : '첫 번째 선이나 원을 남길 쪽에서 누르세요. 자를 점을 먼저 눌러도 돼요.') : rf.length ? '원은 자를 점이 2개 필요해요. 점을 하나 더 누르세요.' : '두 번째 선이나 원을 남길 쪽에서 누르거나, 자를 점을 누르세요.';
+  if (id === 'join') return tg.length ? '이어 붙일 두 번째 것을 누르세요.' : '합칠 선이나 호를 누르세요.';
+  if (id === 'del') return '지울 것을 누르세요.';
+  if (!next) return `${{ trim1: '다듬을 선이나 원을 남길 쪽에서 누르세요.', brk: '끊을 선이나 원을 누르세요.', move: '옮길 것을 누르세요.', rotate: '돌릴 것을 누르세요.', mirror: '뒤집을 것을 누르세요.' }[id]}${multi && tg.length ? ` (${tg.length}개 골랐어요)` : ''}`;
+  if (id === 'trim1') return '기준이 되는 선, 원, 점을 누르세요.';
+  if (id === 'brk') return rf.length ? '원은 끊을 점이 2개 필요해요. 하나 더 누르세요.' : '끊는 기준이 되는 선, 원, 점을 누르세요.';
+  if (id === 'move') return rf.length ? '목표점을 누르세요.' : '기준점을 누르거나, 아래에 옮길 거리를 넣으세요.';
+  if (id === 'rotate') return !rf.length ? '회전 중심을 누르세요.' : rf.length === 1 ? '아래에 각도를 넣거나, 각도를 정할 첫 번째 점이나 선을 누르세요.' : '두 번째 점이나 선을 누르세요. 첫 번째 방향이 이 방향으로 가게 돌아요.';
+  return '대칭축이 될 선이나 대칭 중심이 될 점을 누르세요.';
+};
+const toolPanel = () => {
+  const t = TOOLS[T.id], num = (k, l) => `<label for="n-${k}">${l}<input id="n-${k}" data-n="${k}" inputmode="text" value="${esc(nums[T.id][k])}"></label>`;
+  let h = `<div class="start"><p>${esc(t.tip)}</p>`;
+  if (t.group) h += `<div class="outs"><button class="alt" id="multi" aria-pressed="${T.multi}">여러 개 고르기</button>${T.multi && !T.next && T.tg.length ? '<button class="go" id="next">다 골랐어요</button>' : ''}${t.pts ? `<button class="alt" id="keep" aria-pressed="${opts.keep}">원본 남기기</button>` : ''}</div>`;
+  if (T.id === 'move' && T.next && !T.rf.length) h += `<div class="fields outs">${num('x', '가로')}${num('y', '세로')}${num('n', '개수')}<button class="go" id="run">옮기기</button></div>`;
+  if (T.id === 'rotate' && T.next && T.rf.length === 1) h += `<div class="fields outs">${num('a', '각도(°)')}${num('n', '개수')}<button class="go" id="run">돌리기</button></div>`;
+  if (live) h += '<div class="outs"><button class="alt" id="other">남는 쪽 바꾸기</button></div>';
+  $('sel').innerHTML = `<h2>${esc(t.name)}</h2><p>${esc(prompt())}</p>`;
+  $('list').innerHTML = h + '<p><button class="alt" id="quit">편집 끝내기</button></p></div>';
+};
+/* 자르는 기준: 선이나 원이면 교점들, 점이면 그 점(선 밖이면 수선의 발) */
+const cutsBy = (o, ref, real) => {
+  const r = raw.get(o.id), c = geo.get(ref);
+  if (c.t !== 'P') return G.cuts(r, ref, c, real);
+  if (r.t === 'C' && G.dist(r, c) < 1e-6) return [];
+  const t = G.par1(r, c); return [{ e: { p: ref }, t, p: G.at1(r, t) }];
+};
+const setRng = (o, e) => { delete o.full; o.rng = e; };
+const trimBy = (o, at, refsIn) => { const e = G.trim(raw.get(o.id), geo.get(o.id), specs(o), at, refsIn.flatMap(r => cutsBy(o, r))); return e; };
+const after = (ids, msg) => { reset(); all(); blink(ids); draw(); say(msg); };
+const onEdit = (id, p, q, shift) => {
+  live = null; const t = TOOLS[T.id];
+  if (T.id === 'del') { if (id) { sel = [id]; remove(); } return; }
+  if (T.id === 'trimM') {
+    if (!id) return;
+    if (isP(id)) { if (!T.rf.includes(id)) T.rf.push(id); if (T.rf.length > 2) T.rf.shift(); }
+    else if (T.tg.includes(id)) return say('다른 것을 골라 주세요.');
+    else { if (T.rf.length && T.tg.length) return say('점에서 자를 때는 선이나 원을 하나만 골라요.'); T.tg.push(id); T.at[id] = p; }
+    if (T.tg.length === 2) {
+      const [a, b] = T.tg.map(byId), ea = trimBy(a, T.at[a.id], [b.id]), eb = trimBy(b, T.at[b.id], [a.id]);
+      if (!ea && !eb) { reset(); all(); return say(G.meet(raw.get(a.id), raw.get(b.id)).some(Boolean) ? '다듬을 부분이 없어요. 완전한 원은 교점이 2개 있어야 잘려요.' : '연장해도 만나지 않아서 다듬을 수 없어요.'); }
+      snap(); if (ea) setRng(a, ea); if (eb) setRng(b, eb); return after([a.id, b.id], ea && eb ? '서로 다듬었어요.' : '한쪽은 다듬을 부분이 없어서 그대로 두었어요.');
+    }
+    if (T.tg.length && T.rf.length >= (whole(byId(T.tg[0])) ? 2 : 1)) {
+      const o = byId(T.tg[0]), g = raw.get(o.id);
+      if (T.rf.some(r => curveDist(G.widen(g), geo.get(r)) > 1e-5)) { reset(); all(); return say('고른 점이 이 도형 위에 있지 않아요.'); }
+      const ps = G.pieces(g, geo.get(o.id), specs(o), T.rf.flatMap(r => cutsBy(o, r)));
+      if (!ps) { const e = trimBy(o, T.at[o.id], T.rf); if (!e) { reset(); all(); return say('점이 끝에 있어서 자를 부분이 없어요.'); } snap(); setRng(o, e); return after([o.id], '점까지 늘렸어요.'); }
+      snap(); const d = ps.map(e => curveDist(G.ranged(g, e, i => geo.get(i)), T.at[o.id])), k = d.indexOf(Math.min(...d));
+      setRng(o, ps[k]); const L = { id: o.id, ps, k }; after([o.id], '잘랐어요. 우클릭하면 남는 쪽이 바뀌어요.'); live = L; panel(); return;
+    }
+    return all();
+  }
+  if (T.id === 'join') {
+    if (!id) return; const g = geo.get(id);
+    if (g.t === 'P') return say('선이나 호를 골라 주세요.');
+    if (T.tg.includes(id)) return say('다른 것을 골라 주세요.');
+    if (T.tg.length && !G.carrier(raw.get(T.tg[0]), raw.get(id))) return say(raw.get(T.tg[0]).t === 'C' ? '같은 원 위에 있지 않아요.' : '같은 직선 위에 있지 않아요.');
+    T.tg.push(id); if (T.tg.length < 2) return all();
+    const [a, b] = T.tg.map(byId), r = raw.get(a.id), e = G.join(r, geo.get(a.id), geo.get(b.id));
+    snap();
+    if (e === 'full') { a.full = true; } else { const pin = visible().filter(o => isP(o.id)); setRng(a, e.map(x => { if (!x) return x; const q = G.at1(r, x.k), h = pin.find(o => G.dist(geo.get(o.id), q) < 1e-6 && !depends(o.id, a.id) && !depends(o.id, b.id)); return h ? { p: h.id } : x; })); }
+    if (doc.some(o => refs(o).includes(b.id))) b.hid = true; else { freeze(new Set([b.id])); doc = doc.filter(o => o !== b); }
+    return after([a.id], '하나로 합쳤어요.');
+  }
+  /* 대상 고르기 */
+  if (!T.next) {
+    if (!id) return; if (!t.pts && isP(id)) return say('선이나 원을 골라 주세요.');
+    if (T.tg.includes(id)) { T.tg = T.tg.filter(x => x !== id); return all(); }
+    T.tg.push(id); T.at[id] = p; if (!T.multi && !shift) T.next = true; return all();
+  }
+  if (T.id === 'trim1' || T.id === 'brk') {
+    if (!id) return; if (T.tg.includes(id)) return say('기준은 다른 것으로 골라 주세요.');
+    T.rf.push(id); const os = T.tg.map(byId);
+    if (T.id === 'trim1') {
+      if (isP(id) && os.every(whole)) { reset(); all(); return say('완전한 원은 점 하나로 자를 수 없어요. 서로 다듬기에서 점 2개를 고르세요.'); }
+      const es = os.map(o => trimBy(o, T.at[o.id], [id])), n = es.filter(Boolean).length;
+      if (!n) { reset(); all(); return say('다듬을 수 있는 것이 없어요. 연장해도 기준과 만나지 않거나, 이미 맞닿아 있어요.'); }
+      snap(); es.forEach((e, i) => e && setRng(os[i], e)); return after(os.map(o => o.id), `${n}개를 다듬었어요.${n < os.length ? ` ${os.length - n}개는 다듬을 수 없었어요.` : ''}`);
+    }
+    if (isP(id) && T.rf.length < 2 && os.some(whole)) return all();
+    const plan = os.map(o => [o, G.pieces(raw.get(o.id), geo.get(o.id), specs(o), T.rf.flatMap(r => cutsBy(o, r, true)))]).filter(x => x[1]);
+    if (!plan.length) { reset(); all(); return say('끊을 곳이 없어요. 기준과 만나지 않거나, 완전한 원은 만나는 점이 2개 필요해요.'); }
+    snap(); const ids = [];
+    for (const [o, ps] of plan) { setRng(o, ps[0]); ids.push(o.id); for (const e of ps.slice(1)) { const { id: _, name: __, full, ...c } = JSON.parse(JSON.stringify(o)); ids.push(add({ ...c, rng: e }, raw.get(o.id).t)); } }
+    return after(ids, `${plan.length}개를 ${ids.length}조각으로 끊었어요.`);
+  }
+  /* 이동·회전·대칭의 기준 */
+  const wantP = T.id === 'move' || (T.id === 'rotate' && !T.rf.length);
+  if (wantP || !id) { const before = JSON.stringify([doc, nextId]); const n = doc.length, pid = id && isP(id) ? id : place(q); if (doc.length > n) { undo.push(before); redo = []; } id = pid; }
+  if (T.id === 'move') { T.rf.push(id); if (T.rf.length === 2) { if (T.rf[0] === T.rf[1]) { T.rf.pop(); return say('기준점과 다른 점을 골라 주세요.'); } return xf([{ k: 't' }], T.rf); } return all(); }
+  if (T.id === 'rotate') {
+    if (T.rf.length && isP(id) && G.dist(geo.get(T.rf[0]), geo.get(id)) < 1e-6) return say('회전 중심과 같은 점은 방향이 없어요.');
+    if (T.rf.slice(1).includes(id)) return say('다른 것을 골라 주세요.');
+    if (T.rf.length && geo.get(id).t === 'C') return say('점이나 선을 골라 주세요.');
+    T.rf.push(id); if (T.rf.length === 3) return xf([{ k: 'r' }], T.rf); return all();
+  }
+  if (geo.get(id).t === 'C') return say('대칭축이 될 선이나 중심이 될 점을 골라 주세요.');
+  xf([{ k: isP(id) ? 'h' : 'm' }], [id]);
+};
+const xf = (vs, rf) => {
+  const ids = [], had = []; snap();
+  for (const t of T.tg) for (const v of vs) {
+    const g = G.xform(geo.get(t), rf.map(i => geo.get(i)), v), e = existing(g);
+    if (e) { had.push(e.id); continue; }
+    const id = add({ op: 'xf', par: [t, ...rf], v }, g.t); ids.push(id); addEnds(id);
+  }
+  if (!ids.length) { undo.pop(); reset(); all(); return say('결과가 이미 있는 것과 같아요: ' + names(had)); }
+  if (!opts.keep) T.tg.forEach(i => { if (!rf.includes(i)) byId(i).hid = true; });
+  after(ids, `만들었어요: ${names(ids)}${opts.keep ? '' : '. 원본은 숨겼어요.'}`);
+};
+const runNums = () => {
+  const v = nums[T.id], n = Number(v.n), xs = T.id === 'move' ? [v.x, v.y] : [v.a];
+  if (xs.some(x => String(x).trim() === '' || !isFinite(Number(x)))) return say('숫자로 넣어 주세요.');
+  if (!(n >= 1 && n <= 100 && n % 1 === 0)) return say('개수는 1부터 100까지의 자연수로 넣어 주세요.');
+  if (T.tg.length * n > 300) return say('한 번에 300개까지 만들 수 있어요.');
+  xf(Array.from({ length: n }, (_, i) => T.id === 'move' ? { k: 't', x: +v.x, y: +v.y, m: i + 1 } : { k: 'r', a: +v.a, m: i + 1 }), T.id === 'move' ? [] : T.rf);
+};
+const other = () => { const o = live && byId(live.id); if (!o) return; snap(); live.k = (live.k + 1) % live.ps.length; const L = live; setRng(o, L.ps[L.k]); all(); live = L; panel(); say('남는 쪽을 바꿨어요.'); };
+
+/* ───── 지우기 ───── */
+const depends = (id, on) => { const o = byId(id); return id === on || (o ? refs(o).some(r => depends(r, on)) : false); };
+const withKids = ids => { const s = new Set(ids); for (const o of doc) if (refs(o).some(r => s.has(r))) s.add(o.id); return s; };
+/* 사라질 도형을 기준으로 다듬은 것은 지금 모양 그대로 굳힌다 */
+const freeze = s => { for (const o of doc) if (o.rng && !s.has(o.id)) o.rng = o.rng.map((e, i) => { if (!e || !(s.has(e.c) || s.has(e.p))) return e; const x = G.endAt(raw.get(o.id), e, i, id => geo.get(id)); return x ? { k: x.t } : { d: i }; }); };
+const remove = () => {
+  if (!sel.length) return; snap();
+  const s = withKids(sel), n = s.size - sel.length; freeze(s); doc = doc.filter(o => !s.has(o.id)); sel = []; open = null; all();
+  say(n ? `지웠어요. 이것으로 만든 ${n}개도 함께 지웠어요.` : '지웠어요.');
+};
 
 /* ───── 작도판 조작 ───── */
-const hit = (px, py, touch) => {
+const hit = (px, py, touch, only) => {
   const p = inv(px, py), tol = (touch ? 20 : 11) / view.k; let best = null;
   for (const o of visible()) {
-    const g = geo.get(o.id); let d;
-    if (g.t === 'P') d = G.dist(g, p) - tol * 1.2;
-    else if (g.t === 'C') d = Math.abs(G.dist(g, p) - g.r);
-    else { const f = G.foot(p, g); d = G.within(g, f) ? G.dist(f, p) : Math.min(...G.ends(g).map(e => G.dist(e, p))); }
-    if (d > (g.t === 'P' ? 0 : tol)) continue;
-    const score = g.t === 'P' ? d - 1e6 : d;
-    if (!best || score < best.s) best = { s: score, id: o.id };
+    const g = geo.get(o.id), pt = g.t === 'P'; if (only && (only === 'P') !== pt) continue;
+    const d = pt ? G.dist(g, p) - tol * .2 : curveDist(g, p);
+    if (d > tol) continue;
+    const s = pt ? d - 1e6 : d; if (!best || s < best.s) best = { s, id: o.id };
   }
   return best && best.id;
 };
-const snapTo = p => { if (!grid) return p; const st = view.k > 60 ? .5 : 1, q = { x: Math.round(p.x / st) * st, y: Math.round(p.y / st) * st }; return G.dist(p, q) * view.k < 13 ? q : p; };
-const pts = new Map(); let g0 = null;
+const hitCands = (px, py, touch, pts) => { const p = inv(px, py), tol = (touch ? 18 : 9) / view.k; return cands.map((c, i) => [i, curveDist(c.g, p), c.g.t === 'P']).filter(x => x[2] === pts && x[1] < tol * (pts ? 1.2 : 1)).sort((a, b) => a[1] - b[1]).map(x => x[0]); };
+/* 누른 자리에 무엇이 있는지: 있는 점 → 점 후보 → 있는 선·원 → 선·원 후보 (한 항목을 펼쳤을 때는 그 후보가 선·원보다 먼저) */
+const under = (px, py, touch) => {
+  const P = hit(px, py, touch, 'P'); if (P) return { id: P };
+  const cp = hitCands(px, py, touch, true); if (cp.length) return { c: cp };
+  const cc = hitCands(px, py, touch, false); if (open && cc.length) return { c: cc };
+  const id = hit(px, py, touch, 'X'); if (id) return { id };
+  return cc.length ? { c: cc } : {};
+};
+const shut = () => { $('pick').hidden = true; };
+const choose = (is, x, y, full) => {
+  if (is.length === 1) return make(cands[is[0]].op, [cands[is[0]].slot], full);
+  const b = $('pick'); b.innerHTML = `<p>이 자리에 후보가 ${is.length}개 있어요</p>` + is.map(i => `<button data-ci="${i}">${esc(cands[i].title)}</button>`).join(''); b.hidden = false; b.dataset.full = full ? 1 : '';
+  b.style.left = Math.max(4, Math.min(x + 10, W() - 256)) + 'px'; b.style.top = Math.max(4, Math.min(y + 10, H() - b.offsetHeight - 6)) + 'px';
+  hot = is; hot.xy = null; draw();
+};
+$('pick').addEventListener('click', e => { const b = e.target.closest('[data-ci]'); if (b) { const c = cands[+b.dataset.ci]; shut(); make(c.op, [c.slot], !!$('pick').dataset.full); } });
+const glow = e => { const b = e.target.closest('[data-ci]'); if (b) { hot = [+b.dataset.ci]; draw(); } };
+$('pick').addEventListener('pointerover', glow); $('pick').addEventListener('focusin', glow);
+
+const pts = new Map(); let g0 = null, longT = 0, longDone = -1e9;
 const xy = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+const second = (x, y, touch) => { /* 우클릭 또는 길게 누르기 */
+  shut();
+  if (T && live) return other();
+  const u = mode === 'sel' ? under(x, y, touch) : { id: hit(x, y, touch, 'X') };
+  const id = u.id && !isP(u.id) ? u.id : u.c ? null : hit(x, y, touch, 'X');
+  if (id) return stretch([id]);
+  const cs = u.c && u.c.filter(i => cands[i].g.t !== 'P'); if (cs && cs.length) choose(cs, x, y, true);
+};
+cv.addEventListener('contextmenu', e => { e.preventDefault(); if (performance.now() - longDone < 900 || g0) return; second(...xy(e), false); });
 cv.addEventListener('pointerdown', e => {
-  if (e.button > 0) return;
-  const [x, y] = xy(e); cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [x, y]);
+  if (e.button > 0 || (e.ctrlKey && e.pointerType === 'mouse')) return;
+  shut(); const [x, y] = xy(e), touch = e.pointerType !== 'mouse'; cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [x, y]); clearTimeout(longT);
   if (pts.size === 2) { const [a, b] = [...pts.values()]; g0 = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; return; }
-  const slotEl = e.target.closest && e.target.closest('[data-slot]'), id = hit(x, y, e.pointerType === 'touch'), o = id && byId(id);
-  g0 = { x, y, vx: view.x, vy: view.y, slot: slotEl ? +slotEl.dataset.slot : null, id, drag: o && (o.op === 'free' || o.op === 'on') ? o : null, moved: false };
+  const u = mode === 'sel' ? under(x, y, touch) : { id: hit(x, y, touch) }, o = u.id && byId(u.id);
+  g0 = { x, y, vx: view.x, vy: view.y, u, touch, shift: e.shiftKey, drag: o && !T && (o.op === 'free' || o.op === 'on') ? o : null, moved: false };
+  if (touch) longT = setTimeout(() => { if (g0 && !g0.moved && !g0.pinch) { g0 = null; longDone = performance.now(); second(x, y, true); } }, 550);
 });
 cv.addEventListener('pointermove', e => {
   const [x, y] = xy(e);
-  if (!pts.has(e.pointerId)) { if (e.pointerType === 'mouse') { const h = hit(x, y); if (h !== hover) { hover = h; cv.style.cursor = h && mode === 'sel' ? 'pointer' : ''; draw(); } } return; }
+  if (!pts.has(e.pointerId)) {
+    if (e.pointerType !== 'mouse') return;
+    if (mode === 'pt' || (T && TOOLS[T.id].pts && T.next)) { const q = snapAt(x, y); mark = q.kind ? q : null; hover = null; return draw(); }
+    if (!$('pick').hidden) return;
+    const u = mode === 'sel' ? under(x, y) : { id: hit(x, y) }; hover = u.id || null; hot = u.c || []; hot.xy = [x, y]; cv.style.cursor = u.id || u.c ? 'pointer' : ''; return draw();
+  }
   pts.set(e.pointerId, [x, y]);
   if (pts.size === 2 && g0 && g0.pinch) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
@@ -264,35 +545,38 @@ cv.addEventListener('pointermove', e => {
     Object.assign(g0, { pinch: d, mx, my }); return draw();
   }
   if (!g0 || g0.pinch) return;
-  if (!g0.moved && Math.hypot(x - g0.x, y - g0.y) < 6) return;
-  if (!g0.moved) { g0.moved = true; if (g0.drag) snap(); }
-  if (g0.drag) { const o = g0.drag, p = inv(x, y); if (o.op === 'free') Object.assign(o, snapTo(p)); else o.k = param(geo.get(o.par[0]), p); calc(); draw(); g0.busy ||= requestAnimationFrame(() => { if (g0) g0.busy = 0; panel(); }); }
-  else { view.x = g0.vx - (x - g0.x) / view.k; view.y = g0.vy + (y - g0.y) / view.k; draw(); }
+  if (!g0.moved && Math.hypot(x - g0.x, y - g0.y) < (g0.touch ? 9 : 6)) return;
+  if (!g0.moved) { g0.moved = true; clearTimeout(longT); hot = []; mark = null; if (g0.drag) snap(); }
+  if (g0.drag) {
+    const o = g0.drag, p = inv(x, y);
+    if (o.op === 'free') { if (opts.gsnap) { const s = gridStep(); p.x = Math.round(p.x / s) * s; p.y = Math.round(p.y / s) * s; } Object.assign(o, p); }
+    else { const r = raw.get(o.par[0]), g = geo.get(o.par[0]); if (r && g) { let k = param(r, p); const s = G.shown(r, g); if (s && r.t !== 'C') { const z = r.t === 'S' ? G.len(r) : 1; k = Math.max(s[0] / z, Math.min(s[1] / z, k)); } o.k = k; } }
+    calc(); findCands(); draw(); g0.busy ||= requestAnimationFrame(() => { if (g0) g0.busy = 0; panel(); });
+  } else { view.x = g0.vx - (x - g0.x) / view.k; view.y = g0.vy + (y - g0.y) / view.k; draw(); }
 });
 const up = e => {
-  if (!pts.has(e.pointerId)) return;
+  clearTimeout(longT); if (!pts.has(e.pointerId)) return;
   pts.delete(e.pointerId); const g = g0;
   if (!g || g.pinch) { if (!pts.size) { g0 = null; save(); } return; }
   g0 = null;
   if (g.moved) return all();
   if (e.type === 'pointercancel') return;
+  const p = inv(g.x, g.y);
   if (mode === 'pt') {
-    const p = inv(g.x, g.y), on = g.id && geo.get(g.id);
-    if (on && on.t === 'P') return say('이미 점이 있는 자리예요.');
-    snap(); const id = on ? add({ op: 'on', par: [g.id], k: param(on, p) }, 'P') : add({ op: 'free', par: [], ...snapTo(p) }, 'P');
-    flash = [id]; setTimeout(() => { flash = []; draw(); }, 700); return all();
+    const q = snapAt(g.x, g.y, g.touch), n = doc.length; snap(); const id = place(q); mark = null;
+    if (doc.length === n) { undo.pop(); return say('이미 점이 있는 자리예요.'); }
+    blink([id], 700); return all();
   }
-  /* 점은 후보보다 먼저 고른다. 그다음이 후보, 그다음이 선과 원 */
-  const pt = g.id && geo.get(g.id).t === 'P';
-  if (g.slot != null && !pt && !pickLen) return make(G.byId[open], [g.slot]);
-  if (g.id) return toggle(g.id);
+  if (T) return onEdit(g.u.id || null, p, snapAt(g.x, g.y, g.touch), g.shift);
+  if (g.u.c && !pickLen) return choose(g.u.c, g.x, g.y);
+  if (g.u.id) return toggle(g.u.id);
   if (pickLen) { pickLen = null; return all(); }
   if (open) { open = null; return all(); }
   if (sel.length) { sel = []; all(); }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('pointerleave', () => { if (hover) { hover = null; draw(); } });
-const zoom = (f, px = W() / 2, py = H() / 2) => { const p = inv(px, py); view.k = Math.max(4, Math.min(600, view.k * f)); view.x = p.x - (px - W() / 2) / view.k; view.y = p.y + (py - H() / 2) / view.k; draw(); save(); };
+cv.addEventListener('pointerleave', () => { if ((hover || hot.length || mark) && $('pick').hidden) { hover = null; hot = []; mark = null; draw(); } });
+const zoom = (f, px = W() / 2, py = H() / 2) => { shut(); const p = inv(px, py); view.k = Math.max(4, Math.min(600, view.k * f)); view.x = p.x - (px - W() / 2) / view.k; view.y = p.y + (py - H() / 2) / view.k; draw(); save(); };
 cv.addEventListener('wheel', e => { e.preventDefault(); const [x, y] = xy(e); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), x, y); }, { passive: false });
 const fit = () => {
   const b = []; for (const o of visible()) { const g = geo.get(o.id); if (g.t === 'P') b.push([g.x, g.y]); if (g.t === 'S') b.push([g.x1, g.y1], [g.x2, g.y2]); if (g.t === 'C') b.push([g.x - g.r, g.y - g.r], [g.x + g.r, g.y + g.r]); }
@@ -302,62 +586,78 @@ const fit = () => {
 };
 
 /* ───── 버튼 ───── */
-const withKids = ids => { const s = new Set(ids); for (const o of doc) if (refs(o).some(r => s.has(r))) s.add(o.id); return s; };
-const remove = () => {
-  if (!sel.length) return; snap();
-  /* 자동으로 붙은 끝점은 그 선분과 함께 사라진다 */
-  const s = withKids(sel), n = s.size - sel.length; doc = doc.filter(o => !s.has(o.id)); sel = []; open = null; all();
-  say(n ? `지웠어요. 이것으로 만든 ${n}개도 함께 지웠어요.` : '지웠어요.');
-};
-$('mSel').onclick = () => { mode = 'sel'; bar(); }; $('mPt').onclick = () => { mode = 'pt'; sel = []; open = null; pickLen = null; all(); };
-$('undo').onclick = () => go(undo, redo); $('redo').onclick = () => go(redo, undo); $('del').onclick = remove;
+const leave = m => { mode = m; T = null; live = null; mark = null; sel = []; open = null; pickLen = null; all(); };
+$('mSel').onclick = () => { if (mode !== 'sel') leave('sel'); }; $('mPt').onclick = () => leave('pt');
+$('ed').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (!b) return; const id = b.dataset.tool; live = null; if (id === 'del' && !T && sel.length) return remove(); startTool(id); all(); });
+$('undo').onclick = () => go(undo, redo); $('redo').onclick = () => go(redo, undo);
 $('hide').onclick = () => { snap(); doc.forEach(o => { if (sel.includes(o.id)) o.hid = true; }); sel = []; open = null; all(); };
 $('showAll').onclick = () => { snap(); doc.forEach(o => delete o.hid); all(); };
-$('grid').onclick = () => { grid = !grid; bar(); draw(); save(); };
-$('clear').onclick = () => { snap(); doc = []; sel = []; open = null; all(); fit(); say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
+for (const k of ['grid', 'snap', 'gsnap']) $(k).onclick = () => { opts[k] = !opts[k]; bar(); draw(); save(); };
+$('clear').onclick = () => { snap(); doc = []; leave('sel'); fit(); say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
 $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit;
-document.querySelector('aside').addEventListener('click', e => {
+const aside = document.querySelector('aside');
+aside.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (b.id === 'multi') { T.multi = !T.multi; return panel(); } if (b.id === 'next') { T.next = true; return all(); } if (b.id === 'keep') { opts.keep = !opts.keep; save(); return panel(); }
+  if (b.id === 'run') return runNums(); if (b.id === 'other') return other(); if (b.id === 'quit') return leave('sel'); if (b.id === 'stretch') return stretch(sel);
   if (d.un) return toggle(+d.un);
-  if (d.step) { const id = +d.step, o = byId(id); mode = 'sel'; if (!geo.has(id)) return say('지금 위치에서는 만들 수 없는 객체예요.'); if (o.hid) { snap(); delete o.hid; return all(); } return toggle(id); }
+  if (d.step) {
+    const id = +d.step, o = byId(id); if (!geo.has(id)) return say('지금 위치에서는 만들 수 없는 객체예요.');
+    if (o.hid) { snap(); delete o.hid; return all(); }
+    if (T) { const g = geo.get(id), q = G.P(g.x ?? g.x1, g.y ?? g.y1); return onEdit(id, g.t === 'P' ? q : inv(...anchor(g)), { p: q, id: g.t === 'P' ? id : null }, e.shiftKey); }
+    if (mode === 'pt') leave('sel'); return toggle(id);
+  }
   if (d.op) {
     const op = G.byId[d.op], r = cur0(op); pickLen = null;
     if (open === d.op) open = null;
     else if (!r.bad && !op.input.length && r.slots.filter(Boolean).length === 1) return make(op, [r.slots.findIndex(Boolean)]);
     else open = d.op;
-    panel(); draw(); if (open) { const f = $('list').querySelector(`[data-op="${open}"]`); f.focus({ preventScroll: true }); f.parentNode.scrollIntoView({ block: 'nearest' }); } return;
+    hot = []; findCands(); panel(); draw(); if (open) { const f = $('list').querySelector(`[data-op="${open}"]`); f.focus({ preventScroll: true }); f.parentNode.scrollIntoView({ block: 'nearest' }); } return;
   }
   if (d.len) { pickLen = pickLen ? null : { op: open, key: d.len }; return all(); }
   if (d.make) { const { op, r } = cur(); make(op, d.make === 'all' ? r.slots.map((g, i) => g ? i : -1).filter(i => i >= 0) : [+d.make]); }
 });
+/* 목록에 올린 항목의 보조선을 작도판에서 진하게 */
+aside.addEventListener('pointerover', e => { if (open || !cands.length || e.pointerType !== 'mouse') return; const b = e.target.closest('[data-op]'), is = b ? cands.map((c, i) => c.op.id === b.dataset.op ? i : -1).filter(i => i >= 0) : []; if (is.join() !== hot.join()) { hot = is; draw(); } });
 const cur0 = op => G.evaluate(op, selObjs(), real(defs(op)) || {});
-$('list').addEventListener('input', e => {
+aside.addEventListener('input', e => {
+  if (e.target.dataset.n) { nums[T.id][e.target.dataset.n] = e.target.value; return; }
   const k = e.target.dataset.f; if (!k) return;
   const t = e.target.value.trim(); vals[open][k] = t === '' ? NaN : Number(t);
-  const { r } = cur(); $('outs').innerHTML = outs(r, r.bad ? [] : r.slots.filter(Boolean)); draw();
+  const { op, r } = cur(); $('outs').innerHTML = outs(r, r.bad ? [] : r.slots.filter(Boolean)); findCands(); draw();
 });
-$('list').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.f) { const b = $('outs').querySelector('.go'); if (b) b.click(); } });
+aside.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.dataset.n) return runNums(); if (e.target.dataset.f) { const b = $('outs').querySelector('.go'); if (b) b.click(); } });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase();
   if (z === 'z') { e.preventDefault(); e.shiftKey ? go(redo, undo) : go(undo, redo); } else if (z === 'y') { e.preventDefault(); go(redo, undo); }
-  else if (e.key === 'Delete' || e.key === 'Backspace') remove();
-  else if (e.key === 'Escape') { if (pickLen) pickLen = null; else if (open) open = null; else sel = []; all(); }
+  else if (e.key === 'Delete' || e.key === 'Backspace') { if (!T) remove(); }
+  else if (e.key === 'Enter' && T && T.multi && T.tg.length && !T.next && e.target.tagName !== 'BUTTON') { T.next = true; all(); }
+  else if (e.key === 'Escape') {
+    if (!$('pick').hidden) { hot = []; shut(); return draw(); }
+    if (T) { if (T.tg.length || T.rf.length) { reset(); return all(); } return leave('sel'); }
+    if (pickLen) pickLen = null; else if (open) open = null; else sel = []; all();
+  }
 });
+addEventListener('keyup', e => { if (e.key === 'Shift' && T && TOOLS[T.id].group && !T.multi && !T.next && T.tg.length) { T.next = true; all(); } });
 
 /* ───── 시작 ───── */
 const sample = () => {
   const p = (x, y) => add({ op: 'free', par: [], x, y }, 'P');
   const a = p(-5, 2), b = p(-1, 3), c = p(-6, -3), d = p(5, -2), e = p(3, 2), f = p(5, 2);
-  add({ op: '점점-2', par: [c, d], slot: 0 }, 'L'); add({ op: '점점-6', par: [e, f], slot: 0 }, 'C'); sel = [a, b];
+  add({ op: '점점-1', par: [c, d], slot: 0 }, 'L'); add({ op: '점점-6', par: [e, f], slot: 0, full: true }, 'C'); sel = [a, b];
 };
 const boot = d => {
   let s = d && d.doc ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem('logic-geo-1')); } catch {}
-  if (s && Array.isArray(s.doc) && s.doc.every(o => ['free', 'on', 'end'].includes(o.op) || G.byId[o.op])) { doc = s.doc; nextId = s.nextId; view = s.view || view; grid = s.grid !== false; all(); }
-  else { sample(); all(); fit(); }
+  if (s && Array.isArray(s.doc) && s.doc.every(o => ['free', 'on', 'end', 'xf'].includes(o.op) || G.byId[o.op])) {
+    doc = s.doc; nextId = s.nextId; view = s.view || view; if (s.opts) opts = { ...opts, ...s.opts };
+    /* 예전 그림의 직선과 원은 그때 모습대로 */
+    if (!s.ver) { calc(); doc.forEach(o => { const g = raw.get(o.id); if (g && g.t !== 'P' && !['점점-1', '점점점-2', '점점점-5', '선선선-3'].includes(o.op)) { const src = o.op === '1-12' || o.op === '점선-6' || o.op === '점점선-3' || o.op === '선선-4' ? null : 1; if (src || g.t !== 'S') o.full = true; } }); }
+    all();
+  } else { sample(); all(); fit(); }
 };
-const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(state);
-hot && hot.ready ? hot.ready(boot) : boot(hot && hot.data);
+const hotApi = window.claude && window.claude.hot;
+if (hotApi && hotApi.snapshot) hotApi.snapshot(state);
+hotApi && hotApi.ready ? hotApi.ready(boot) : boot(hotApi && hotApi.data);
 const ro = new ResizeObserver(() => draw()); ro.observe(cv);
 }

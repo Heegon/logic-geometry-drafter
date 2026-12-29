@@ -1,4 +1,4 @@
-/* 실행: node test.js — 107항목을 무작위 배치로 검증한다. */
+/* 실행: node test.js — 만들기 93항목과 예전 그림용 14항목, 보이는 구간, 편집 계산을 검증한다. */
 const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
 let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
@@ -44,7 +44,7 @@ const V = {
   '점점선-1': all, '점점선-2': (g, [a, b, l]) => all(g, [a, b]) && on(O(g), l), '점점선-3': (g, [a, b, l]) => par(g, l), '점점원-1': all, '점점원-2': (g, [a, b, c]) => all(g, [a, b]) && on(O(g), c), '점점원-3': (g, [a, b, c]) => eq(g.r, c.r) && eq(d(g, c), d(a, b)),
   '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
 };
-ok(G.ops.length === 107, '항목 수 107'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+ok(G.ops.length === 107, '규칙 107'); ok(G.ops.filter(o => !o.old).length === 93, '만들기 93항목'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
 const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
 const counts = {}, made = {};
 for (const o of G.ops) {
@@ -88,6 +88,34 @@ for (const [id, os, want, v] of [
 ]) {
   const o = G.byId[id], r = G.evaluate(o, G.canon(name(os)), v || {}), got = r.bad ? r.bad.kind : r.slots.filter(Boolean).length;
   ok(got === want, `특수 ${id} ${JSON.stringify(v || '')}: ${got} (기대 ${want}) ${r.bad ? r.bad.msg : ''}`);
+}
+/* 보이는 구간: 같은 직선·원 위에 있고, 뜻있는 점(지나는 점, 접점)을 모두 담는다 */
+const kinds = { S: 0, L: 0, arc: 0, C: 0 };
+for (const o of G.ops.filter(o => !o.old)) for (let t = 0; t < 80; t++) {
+  const ks = o.kinds === '*' ? 'C' : o.kinds === 'X' ? 'S' : o.kinds, os = name([...ks].map(k => mk[k === 'L' && t % 2 ? 'S' : k]())), v = vals(o), r = G.evaluate(o, os, v);
+  for (const g of r.slots) {
+    if (!g || !'LC'.includes(g.t)) continue;
+    const x = G.dress(o, os, g); kinds[x.t === 'C' ? (x.arc ? 'arc' : 'C') : x.t]++;
+    ok(G.carrier(g, x), o.id + ' 구간을 줄여도 같은 도형');
+    ok(x.t !== 'C' || !x.arc || (x.arc[1] > 0 && x.arc[1] < 2 * PI), o.id + ' 호의 각');
+    if (g.r < 50 || g.t === 'L') for (const q of os) {
+      if (q.t === 'P' && on(q, g)) ok(G.within(x, q), o.id + ' 지나는 점이 구간 안');
+      if (g.t === 'C' && q.t !== 'P' && q.t !== 'C' && eq(off(q, g), g.r)) ok(G.within(x, G.foot(g, q)), o.id + ' 접점이 호 안');
+    }
+  }
+}
+ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나옴 ' + JSON.stringify(kinds));
+/* 다듬기·끊기·합치기 */
+{
+  const D = [{ d: 0 }, { d: 1 }], h = { ...s(-3, 0, 3, 0), id: 1 }, w = { ...s(1, -2, 1, 2), id: 2 }, far = { ...s(5, -1, 5, 1), id: 3 }, get = i => ({ 1: h, 2: w, 3: far, 4: k0, 5: k1 })[i], k0 = { ...c(0, 0, 2), id: 4 }, k1 = { ...c(2, 0, 1.5), id: 5 };
+  const T = (o, by, at, cur = D) => { const e = G.trim(o, o, cur, at, G.cuts(o, by.id, by)); return e && G.ranged(o, e, get); }, Eq = (g, a, m) => ok(g && a.every((v, i) => abs([g.x1, g.y1, g.x2, g.y2][i] - v) < 1e-6), m + JSON.stringify(g));
+  Eq(T(h, w, p(-2, 0)), [-3, 0, 1, 0], '왼쪽을 누르면 왼쪽이 남음'); Eq(T(h, w, p(2, 0)), [1, 0, 3, 0], '오른쪽'); Eq(T(h, far, p(0, 0)), [-3, 0, 5, 0], '모자라면 늘림');
+  const inf = G.widen(l(0, 0, 1, 0)), e = G.trim(inf, inf, [null, null], p(-2, 0), G.cuts(inf, 2, w)), ray = G.ranged(inf, e, get); ok(ray.t === 'L' && ray.r[0] === -Infinity && abs(ray.r[1] - 1) < 1e-9 && G.kindOf(ray) === '반직선', '무한 직선을 자르면 반직선');
+  const a = T(k0, k1, p(-2, 0)); ok(a && a.arc && G.within(a, p(-2, 0)) && !G.within(a, p(2, 0)), '원을 다듬으면 누른 쪽 호');
+  const ps = G.pieces(k0, k0, [null, null], G.cuts(k0, 5, k1, true)).map(q => G.ranged(k0, q, get)); ok(ps.length === 2 && abs(ps[0].arc[1] + ps[1].arc[1] - 2 * PI) < 1e-9, '원 끊기'); ok(G.join(k0, ps[0], ps[1]) === 'full', '두 호를 합치면 원');
+  const q = G.pieces(h, h, D, G.cuts(h, 2, w, true)).map(q => G.ranged(h, q, get)); ok(q.length === 2, '선분 끊기'); Eq(G.ranged(h, G.join(h, q[0], q[1]), get), [-3, 0, 3, 0], '선분 합치기'); ok(G.pieces(h, h, D, G.cuts(h, 3, far, true)) === null, '닿지 않으면 못 끊음');
+  const ar = { ...k0, arc: [.2, 1] };
+  for (const [v, rf] of [[{ k: 't', x: 1, y: 2 }, []], [{ k: 'r', a: 50 }, [p(1, 1)]], [{ k: 'm' }, [l(1, 0, 1, 2)]], [{ k: 'h' }, [p(1, 1)]]]) { const g = G.xform(ar, rf, v), z = G.xform(G.at1(ar, .7), rf, v), y = G.xform(G.at1(ar, 1.4), rf, v); ok(abs(g.arc[1] - 1) < 1e-9 && G.within(g, z) && !G.within(g, y), v.k + ' 호도 함께 옮김'); }
 }
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;

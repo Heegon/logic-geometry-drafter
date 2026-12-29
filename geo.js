@@ -1,5 +1,7 @@
-/* 작도 규칙: 확정한 조합표 107항목. 화면과 무관한 순수 계산만 담는다.
+/* 작도 규칙: 만들기 93항목(확정표 107항목에서 편집이나 우클릭이 대신하는 14항목을 뺀 것). 화면과 무관한 순수 계산만 담는다.
    객체: {t:'P',x,y} 점 · {t:'L',x,y,dx,dy} 직선 · {t:'S',x1,y1,x2,y2} 선분 · {t:'C',x,y,r} 원 · {t:'T',s:[선분 셋]} 삼각형
+   보이는 구간: 직선의 r:[t0,t1](끝을 임의로 정한 선), 원의 arc:[시작각, 벌어진 각](호), 선분의 full:true(직선으로 늘려 보임)
+   만남과 접함은 늘 구간을 무시한 직선과 원으로 계산하고, within()만 구간을 따진다.
    각 작도의 run()은 자리(slot)가 고정된 배열을 돌려준다. 만들 수 없는 자리는 null이고, 점을 끌어도 자리 번호는 그대로다. */
 const Geo = (() => {
   const EPS = 1e-7, { hypot, abs, sqrt, cos, sin, atan2, PI } = Math;
@@ -23,11 +25,14 @@ const Geo = (() => {
   const para = (a, b) => { a = li(a); b = li(b); return abs(a.dx * b.dy - a.dy * b.dx) < EPS; };
   const perp = (a, b) => { a = li(a); b = li(b); return abs(a.dx * b.dx + a.dy * b.dy) < EPS; };
   const thru = (a, b) => L(a.x, a.y, b.x - a.x, b.y - a.y);
+  const norm = a => ((a % (2 * PI)) + 2 * PI) % (2 * PI);
   const foot = (p, l) => { const k = off(l, p); l = li(l); return P(p.x - k * l.nx, p.y - k * l.ny); };
   const shift = (l, k) => { l = li(l); return L(l.x + k * l.nx, l.y + k * l.ny, l.dx, l.dy); };
   const bis = (a, b) => { const m = mid(a, b); return L(m.x, m.y, a.y - b.y, b.x - a.x); };
   const within = (o, p) => {
-    if (o.t !== 'S') return true;
+    if (o.t === 'C') return !o.arc || norm(Math.atan2(p.y - o.y, p.x - o.x) - o.arc[0] + 1e-6) <= o.arc[1] + 2e-6;
+    if (o.t === 'L') { if (!o.r) return true; const t = (p.x - o.x) * o.dx + (p.y - o.y) * o.dy; return t > o.r[0] - EPS && t < o.r[1] + EPS; }
+    if (o.t !== 'S' || o.full) return true;
     const k = ((p.x - o.x1) * (o.x2 - o.x1) + (p.y - o.y1) * (o.y2 - o.y1)) / len(o) ** 2;
     return k > -EPS && k < 1 + EPS;
   };
@@ -172,8 +177,8 @@ const Geo = (() => {
   const ends2 = l => l.t === 'S' ? ends(l) : [P(l.x, l.y), P(l.x + l.dx, l.y + l.dy)];
 
   /* 이름과 조사 */
-  const kind = { P: '점', L: '직선', S: '선분', C: '원' };
-  const nm = o => /^[가-힣]/.test(o.name || '') ? o.name : kind[o.t] + (o.name ? ' ' + o.name : '');
+  const kindOf = o => o.t === 'P' ? '점' : o.t === 'C' ? (o.arc ? '호' : '원') : o.t === 'S' ? (o.full ? '직선' : '선분') : !o.r ? '직선' : isFinite(o.r[0]) && isFinite(o.r[1]) ? '선' : '반직선';
+  const nm = o => o.t === 'C' ? kindOf(o) + (o.name || '').replace(/^\D+/, '') : kindOf(o) + (o.name ? ' ' + o.name : '');
   const hasBat = s => { const c = s.at(-1), k = c.charCodeAt(0) - 0xac00; return k >= 0 && k < 11172 ? k % 28 > 0 : /[LMNRlmnr013678]/.test(c); };
   const jo = (s, pair) => { const [a, b] = pair.split('/'); return s + (hasBat(s) ? a : b); };
   const deg = a => a * PI / 180;
@@ -224,7 +229,7 @@ const Geo = (() => {
   op('점선-4', 'PL', '점이 중심이고 선에 접하는 원', 0, ([p, l]) => [C(p, abs(off(l, p)))], ([p, l]) => ZERO(onIt(p, l, '접하는 원의 반지름이 0이에요.')));
   op('점선-5', 'PL', '점을 선에 대해 선대칭한 점', 0, ([p, l]) => [flip(p, l)], ([p, l]) => SAME(onIt(p, l, '선대칭해도 제자리예요.')));
   op('점선-6', 'PL', '선을 점에 대해 점대칭한 선', 0, ([p, l]) => [half(l, p)], ([p, l]) => SAME(onIt(p, l, '점대칭해도 자기 자신이에요.')));
-  op('점선-7', 'PL', '점이 중심이고 선분 길이가 반지름인 원', 0, ([p, l]) => [l.t === 'S' ? C(p, len(l)) : null], ([p, l]) => COND('직선은 길이가 없어서 반지름으로 쓸 수 없어요. 선분을 골라 주세요.', [1]));
+  op('점선-7', 'PL', '점이 중심이고 선분 길이가 반지름인 원', 0, ([p, l]) => [l.t === 'S' ? C(p, len(l)) : null], ([p, l]) => COND(l.r && isFinite(l.r[0] + l.r[1]) ? '이 선의 끝은 임의로 정한 것이라 길이로 쓸 수 없어요. 두 점을 이은 선분을 골라 주세요.' : '직선은 길이가 없어서 반지름으로 쓸 수 없어요. 선분을 골라 주세요.', [1]));
   op('점선-8', 'PL', '선과 주어진 각을 이루는 직선', ANG.map(x => ({ ...x, any: true })), ([p, l], v) => [1, -1].map(s => { const d = li(l), a = s * deg(v.a); return L(p.x, p.y, d.dx * cos(a) - d.dy * sin(a), d.dx * sin(a) + d.dy * cos(a)); }), ([p, l]) => SAME(onIt(p, l, '이 각도로는 그 선과 겹쳐요.')));
   op('점선-9', 'PL', '점을 지나고 선에 접하는 원', LEN(), ([p, l], v) => byR(touch(l, v.r), [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 지름보다 멀어요.'));
   op('점선-10', 'PL', '중심이 선 위이고 점을 지나는 원', LEN(), ([p, l], v) => byR([l], [ring(p, v.r)], v.r), () => NONE('점과 선의 거리가 반지름보다 멀어요.'));
@@ -265,7 +270,7 @@ const Geo = (() => {
 
   /* ───── 선 + 원 ───── */
   const cOnL = (l, c, tail) => `${jo(nm(l), '이/가')} ${nm(c)}의 중심을 지나서 ${tail}`;
-  op('선원-1', 'LC', '교점', 0, ([l, c]) => LC(l, c).map(p => p && (within(l, p) ? p : { ...p, ext: true })), ([l, c]) => NONE(`${jo(nm(l), '이/가')} ${nm(c)}에서 멀어 만나지 않아요. 중심까지의 거리가 반지름보다 커요.`));
+  op('선원-1', 'LC', '교점', 0, ([l, c]) => LC(l, c).map(p => p && (within(l, p) && within(c, p) ? p : { ...p, ext: true })), ([l, c]) => NONE(`${jo(nm(l), '이/가')} ${nm(c)}에서 멀어 만나지 않아요. 중심까지의 거리가 반지름보다 커요.`));
   op('선원-2', 'LC', '선에 평행한 접선', 0, ([l, c]) => { l = li(l); return [1, -1].map(s => L(c.x + s * c.r * l.nx, c.y + s * c.r * l.ny, l.dx, l.dy)); });
   op('선원-3', 'LC', '선에 수직인 접선', 0, ([l, c]) => { l = li(l); return [1, -1].map(s => L(c.x + s * c.r * l.dx, c.y + s * c.r * l.dy, l.nx, l.ny)); });
   op('선원-4', 'LC', '원의 중심을 지나는 수선', 0, ([l, c]) => { l = li(l); return [L(c.x, c.y, l.nx, l.ny)]; });
@@ -282,7 +287,7 @@ const Geo = (() => {
     const d = dist(a, b);
     return d < EPS ? '두 원의 중심이 같아서' : d > a.r + b.r ? '두 원이 서로 떨어져 있어서' : d < abs(a.r - b.r) - 1e-6 ? '한 원이 다른 원 안에 있어서' : '두 원이 한 점에서만 만나서';
   };
-  op('원원-1', 'CC', '교점', 0, ([a, b]) => CC(a, b), o => NONE(cc(o) + ' 만나지 않아요.'));
+  op('원원-1', 'CC', '교점', 0, ([a, b]) => { const r = CC(a, b).map(p => p && (within(a, p) && within(b, p) ? p : { ...p, ext: true })); return r; }, o => NONE(cc(o) + ' 만나지 않아요.'));
   op('원원-2', 'CC', '공통접선', 0, ([a, b]) => {
     const d = dist(a, b); if (d < EPS) return [null, null, null, null];
     const ux = (b.x - a.x) / d, uy = (b.y - a.y) / d;
@@ -361,14 +366,17 @@ const Geo = (() => {
   op('선원원-2', 'LCC', '중심이 선 위이고 두 원에 접하는 원', 0, o => onLine(o, [0]), () => NONE('조건에 맞는 중심이 선 위에 없어요.'));
   op('원원원-1', 'CCC', '세 원에 접하는 원', 0, tan3, ([a, b, c]) => NONE(near(a, b) && near(b, c) ? '세 원의 중심이 모두 같아서 함께 닿는 원이 없어요.' : FIT));
 
+  /* 편집(이동·회전·대칭)이나 우클릭(늘리기)이 대신하는 항목. 목록에는 없지만 예전 그림을 열 때 쓴다 */
+  for (const id of ['1-12', '점점선-3', '점점원-3', '점점-11', '점선-12', '점원-13', '점점-7', '점선-5', '점선-6', '점원-8', '선선-4', '선원-7', '점점-2', '1-8']) ops.find(o => o.id === id).old = true;
+
   const byId = Object.fromEntries(ops.map(o => [o.id, o]));
   const rank = { P: 0, L: 1, S: 1, C: 2 }, key = { P: 'P', L: 'L', S: 'L', C: 'C' };
   /* 고른 순서를 없앤다: 종류 → 만든 순서 */
   const canon = objs => [...objs].sort((a, b) => rank[a.t] - rank[b.t] || (a.id ?? 0) - (b.id ?? 0));
   const opsFor = objs => {
-    if (objs.length === 1) { const t = objs[0].t; return ops.filter(o => o.kinds === '*' || o.kinds === t || (o.kinds === 'X' && isLine(objs[0]))); }
+    if (objs.length === 1) { const t = objs[0].t; return ops.filter(o => !o.old && (o.kinds === '*' || o.kinds === t || (o.kinds === 'X' && isLine(objs[0])))); }
     const k = objs.map(o => key[o.t]).join('');
-    return ops.filter(o => o.kinds === k && k.length > 1);
+    return ops.filter(o => !o.old && o.kinds === k && k.length > 1);
   };
   const checkInput = (o, v) => {
     for (const f of o.input) {
@@ -402,6 +410,143 @@ const Geo = (() => {
     const w = o.why && o.why(objs, v);
     return { raw, ...(w ? fail(...w) : self ? fail('이미 있음', '결과가 고른 것과 똑같아요.') : fail('없음', FIT)) };
   };
-  return { ops, byId, canon, opsFor, evaluate, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  /* ───── 보이는 구간 ───── */
+  const par1 = (g, p) => { if (g.t === 'C') return atan2(p.y - g.y, p.x - g.x); const l = li(g); return (p.x - l.x) * l.dx + (p.y - l.y) * l.dy; };
+  const at1 = (g, t) => { if (g.t === 'C') return P(g.x + g.r * cos(t), g.y + g.r * sin(t)); const l = li(g); return P(l.x + t * l.dx, l.y + t * l.dy); };
+  const uniq = ps => ps.filter((p, i) => !ps.slice(0, i).some(q => near(p, q)));
+  /* 결과 위에 놓인 뜻이 있는 점: 고른 점, 선분의 끝, 접점, 중심, 수선의 발, 두 선의 교점 */
+  const marks = (op, objs, g) => {
+    const out = [], line = g.t === 'L', put = p => { if (p && (line ? abs(off(g, p)) < 1e-6 * (1 + hypot(p.x, p.y)) : abs(dist(g, p) - g.r) < 1e-6 * (1 + g.r))) out.push(P(p.x, p.y)); };
+    for (const o of objs) {
+      if (o.t === 'P') put(o);
+      else if (o.t === 'C') {
+        if (line) { put(o); const f = foot(o, g); if (abs(dist(f, o) - o.r) < 1e-6 * (1 + o.r)) put(f); if (op.id === '원원-3') CC(objs[0], objs[1]).forEach(put); }
+        else { const d = dist(g, o); if (d > 1e-6 && (abs(d - g.r - o.r) < 1e-5 * (1 + g.r) || abs(d - abs(g.r - o.r)) < 1e-5 * (1 + g.r))) { const s = abs(d - g.r - o.r) < 1e-5 * (1 + g.r) || g.r > o.r ? 1 : -1; out.push(P(g.x + s * (o.x - g.x) / d * g.r, g.y + s * (o.y - g.y) / d * g.r)); } }
+      } else {
+        if (o.t === 'S' && !line) ends(o).forEach(put);
+        if (line) { if (perp(g, o)) put(LL(g, o)[0]); } else { const f = foot(g, o); if (abs(dist(f, g) - g.r) < 1e-5 * (1 + g.r)) out.push(f); }
+      }
+    }
+    if (line) {
+      const ls = objs.filter(isLine), ps = objs.filter(o => o.t === 'P');
+      for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) put(LL(ls[i], ls[j])[0]);
+      if (op.id === '점점점-4' || op.id === '점점점-6') ps.forEach((p, i) => { const l = thru(ps[(i + 1) % 3], ps[(i + 2) % 3]); if (l && abs(off(g, p)) < 1e-6) { const q = LL(g, l)[0]; if (q && (op.id === '점점점-6' || within(S(ps[(i + 1) % 3], ps[(i + 2) % 3]), q))) out.push(q); } });
+    }
+    return uniq(out);
+  };
+  const spread = objs => {
+    const b = objs.flatMap(o => o.t === 'P' ? [o] : o.t === 'S' ? ends(o) : o.t === 'C' ? [P(o.x - o.r, o.y - o.r), P(o.x + o.r, o.y + o.r)] : o.r && isFinite(o.r[0] + o.r[1]) ? [at1(o, o.r[0]), at1(o, o.r[1])] : []);
+    if (!b.length) return { c: P(objs[0].x, objs[0].y), d: 4 };
+    const m = k => [Math.min(...b.map(p => p[k])), Math.max(...b.map(p => p[k]))], [a, c] = m('x'), [e, f] = m('y');
+    return { c: P((a + c) / 2, (e + f) / 2), d: hypot(c - a, f - e) };
+  };
+  /* 만든 직선은 선분으로, 원은 호로 보이게 처음 구간을 정한다 */
+  const dress = (op, objs, g) => {
+    if (g.t !== 'L' && g.t !== 'C') return g;
+    const ms = marks(op, objs, g), keep = { ...(g.lab && { lab: g.lab }), ...(g.ext && { ext: g.ext }) };
+    if (g.t === 'L') {
+      const ts = ms.map(p => par1(g, p)).sort((a, b) => a - b);
+      if (ts.length > 1) return { ...S(at1(g, ts[0]), at1(g, ts.at(-1))), ...keep };
+      const s = spread(objs), c = ts.length ? ts[0] : par1(g, s.c), h = Math.max(1.5, Math.min(60, s.d * .6));
+      return { ...g, r: [c - h, c + h] };
+    }
+    if (!ms.length) return g;
+    const as = ms.map(p => norm(par1(g, p))).sort((a, b) => a - b);
+    if (as.length === 1) return { ...g, arc: [as[0] - PI / 6, PI / 3] };
+    let best = 0, gap = -1;
+    as.forEach((a, i) => { const w = norm(as[(i + 1) % as.length] - a); if (w > gap + 1e-7) { gap = w; best = i; } });
+    return { ...g, arc: [as[(best + 1) % as.length], 2 * PI - gap] };
+  };
+  /* 끝을 가리키는 말: null 끝없음 · {d:0|1} 처음 구간의 끝 · {k} 고정한 값 · {c:id,i} 그 도형과의 i번째 교점 · {p:id} 그 점(또는 수선의 발) */
+  const endAt = (raw, e, i, get) => {
+    if (e === null) return { t: i ? Infinity : -Infinity };
+    if ('k' in e) return { t: e.k, m: true };
+    if (e.p) { const p = get(e.p); return p ? { t: par1(raw, p), m: true } : null; }
+    if (e.c) { const c = get(e.c), p = c && meet(raw, c)[e.i]; return p ? { t: par1(raw, p), m: true } : null; }
+    if (raw.t === 'S') return { t: e.d ? len(raw) : 0, m: true };
+    if (raw.t === 'L') return { t: raw.r ? raw.r[e.d] : e.d ? Infinity : -Infinity };
+    return raw.arc ? { t: raw.arc[0] + (e.d ? raw.arc[1] : 0), m: true } : null;
+  };
+  const ranged = (raw, rng, get) => {
+    const [a, b] = rng.map((e, i) => endAt(raw, e, i, get));
+    if (!a || !b) return raw;
+    if (raw.t === 'C') { const w = norm(b.t - a.t); return w < 1e-7 ? raw : { ...raw, arc: [a.t, w] }; }
+    let [t, u] = a.t <= b.t ? [a, b] : [b, a];
+    if (u.t - t.t < 1e-7) return raw;
+    const l = li(raw), g = { t: 'L', x: l.x, y: l.y, dx: l.dx, dy: l.dy };
+    return isFinite(t.t) && isFinite(u.t) && t.m && u.m ? S(at1(raw, t.t), at1(raw, u.t)) : { ...g, r: [t.t, u.t] };
+  };
+  const widen = g => { if (g.t === 'S') return { ...g, full: true }; const { r, arc, ...x } = g; return g.t === 'C' ? { ...x, r } : x; };
+  /* 늘려 놓은 선분은 직선으로 다룬다 */
+  const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
+  /* 지금 보이는 구간을 raw의 값으로 */
+  const shown = (raw, g) => {
+    if (g.t === 'C') return g.arc ? [g.arc[0], g.arc[0] + g.arc[1]] : null;
+    if (g.t === 'S') return g.full ? [-Infinity, Infinity] : ends(g).map(p => par1(raw, p)).sort((a, b) => a - b);
+    return g.r || [-Infinity, Infinity];
+  };
+
+  /* ───── 다듬기·끊기·합치기: 새 구간(끝 둘)을 돌려준다 ───── */
+  const cuts = (raw, id, c, real) => meet(raw, c).map((p, i) => p && (!real || within(c, p)) ? { e: { c: id, i }, t: par1(raw, p), p } : null).filter(Boolean).filter((x, i, a) => !a.slice(0, i).some(y => near(x.p, y.p)));
+  const trim = (raw, g, cur, at, cs) => {
+    if (!cs.length) return null;
+    const s = shown(raw, g), a = par1(raw, at);
+    if (raw.t === 'C') {
+      if (!s) {
+        if (cs.length < 2) return null;
+        const o = [...cs].sort((x, y) => norm(x.t - a) - norm(y.t - a));
+        return [o.at(-1).e, o[0].e];
+      }
+      const c = [...cs].sort((x, y) => dist(x.p, at) - dist(y.p, at))[0], w = s[1] - s[0], k = norm(c.t - s[0]);
+      if (k < 1e-7 || abs(k - w) < 1e-7 || 2 * PI - k < 1e-7) return null;
+      if (k < w) return norm(a - s[0]) < k ? [cur[0], c.e] : [c.e, cur[1]];
+      return k - w < 2 * PI - k ? [cur[0], c.e] : [c.e, cur[1]];
+    }
+    const c = [...cs].sort((x, y) => dist(x.p, at) - dist(y.p, at))[0];
+    if (abs(c.t - s[0]) < 1e-7 || abs(c.t - s[1]) < 1e-7) return null;
+    if (c.t < s[0]) return [c.e, cur[1]];
+    if (c.t > s[1]) return [cur[0], c.e];
+    return a < c.t ? [cur[0], c.e] : [c.e, cur[1]];
+  };
+  const pieces = (raw, g, cur, cs) => {
+    const s = shown(raw, g);
+    if (raw.t === 'C' && !s) { if (cs.length < 2) return null; const o = [...cs].sort((x, y) => norm(x.t) - norm(y.t)); return o.map((c, i) => [c.e, o[(i + 1) % o.length].e]); }
+    const v = c => raw.t === 'C' ? norm(c.t - s[0]) : c.t, [lo, hi] = raw.t === 'C' ? [0, s[1] - s[0]] : s;
+    const o = cs.filter(c => v(c) > lo + 1e-7 && v(c) < hi - 1e-7).sort((x, y) => v(x) - v(y));
+    if (!o.length) return null;
+    const e = [cur[0], ...o.map(c => c.e), cur[1]];
+    return e.slice(1).map((x, i) => [e[i], x]);
+  };
+  const join = (raw, a, b) => {
+    const s = shown(raw, a), u = shown(raw, b), k = t => isFinite(t) ? { k: t } : null;
+    if (raw.t !== 'C') return [k(Math.min(s[0], u[0])), k(Math.max(s[1], u[1]))];
+    if (!s || !u) return 'full';
+    const w = s[1] - s[0], b0 = norm(u[0] - s[0]), bw = u[1] - u[0], iv = [[0, w], ...(b0 + bw <= 2 * PI ? [[b0, b0 + bw]] : [[b0, 2 * PI], [0, b0 + bw - 2 * PI]])].sort((x, y) => x[0] - y[0]), m = [];
+    for (const v of iv) if (m.length && v[0] <= m.at(-1)[1] + 1e-7) m.at(-1)[1] = Math.max(m.at(-1)[1], v[1]); else m.push([...v]);
+    const gaps = m.map((v, i) => [v[1], (i + 1 < m.length ? m[i + 1][0] : m[0][0] + 2 * PI) - v[1]]).filter(x => x[1] > 1e-7);
+    if (!gaps.length) return 'full';
+    const h = gaps.reduce((x, y) => y[1] > x[1] ? y : x);
+    return [{ k: s[0] + h[0] + h[1] }, { k: s[0] + h[0] }];
+  };
+  const carrier = (a, b) => a.t === 'C' ? b.t === 'C' && near(a, b) && abs(a.r - b.r) < 1e-5 : b.t !== 'C' && b.t !== 'P' && collin(a, b);
+
+  /* ───── 이동·회전·대칭: rf는 기준이 되는 도형, v.m은 몇 번째 복사인지 ───── */
+  const turn = (c, a, b) => {
+    const dir = o => o.t === 'P' ? atan2(o.y - c.y, o.x - c.x) : atan2(li(o).dy, li(o).dx);
+    let d = dir(b) - dir(a);
+    if (a.t === 'P' && b.t === 'P') return d;
+    d = ((d % PI) + PI) % PI; return d > PI / 2 + 1e-9 ? d - PI : d;
+  };
+  const xform = (g, rf, v) => {
+    const m = v.m || 1;
+    const f = v.k === 't' ? q => move(q, m * (rf.length ? rf[1].x - rf[0].x : v.x), m * (rf.length ? rf[1].y - rf[0].y : v.y))
+      : v.k === 'r' ? q => rot(q, rf[0], m * (rf.length > 1 ? turn(rf[0], rf[1], rf[2]) : deg(v.a))) : v.k === 'h' ? q => half(q, rf[0]) : q => flip(q, rf[0]);
+    const h = f(g);
+    if (g.t === 'S') return g.full ? { ...h, full: true } : h;
+    if (g.t === 'L') return g.r ? { ...h, r: g.r } : h;
+    if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
+    return h;
+  };
+  return { dress, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;
