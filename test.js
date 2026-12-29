@@ -1,4 +1,4 @@
-/* 실행: node test.js — 만들기 86항목과 예전 그림용 24항목, 보이는 구간, 편집 계산을 검증한다. */
+/* 실행: node test.js — 만들기 80항목과 예전 그림용 31항목, 보이는 구간, 편집, 해석 계산을 검증한다. */
 const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
 let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
@@ -45,10 +45,10 @@ const V = {
   '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
 };
 Object.assign(V, {
-  '점점점-14': all, '1-14': (g, [p], v) => eq(g.x - p.x, v.x) && eq(g.y - p.y, v.y),
+  '점점점-14': all, '점점점-15': (g, o) => all(g, o) && g.arc && o.every(p => G.within(g, p)) && o.filter(p => G.ends && [0, 1].some(k => d(p, G.at1(g, g.arc[0] + k * g.arc[1])) < E)).length === 2, '1-14': (g, [p], v) => eq(g.x - p.x, v.x) && eq(g.y - p.y, v.y),
   '1-13': (g, [s]) => { const [a, b] = G.ends(s), [u, w] = g.s; return g.s.length === 2 && g.s.every(x => per(x, s) && eq(G.len(x), G.len(s))) && d(G.ends(u)[0], a) < E && d(G.ends(w)[0], b) < E && par(S(G.ends(u)[1], G.ends(w)[1]), s) && eq(d(G.ends(u)[1], G.ends(w)[1]), G.len(s)); },
 });
-ok(G.ops.length === 110, '규칙 110'); ok(G.ops.filter(o => !o.old).length === 86, '만들기 86항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+ok(G.ops.length === 111, '규칙 111'); ok(G.ops.filter(o => !o.old).length === 80, '만들기 80항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
 const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
 const counts = {}, made = {};
 for (const o of G.ops) {
@@ -166,6 +166,34 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   /* 다시 계산할 때와 같은 자리인지: 만든 값으로 evaluate 해도 같은 도형 */
   for (const [o, q] of [[one, '2*5'], [[O, x[0]], '35*7'], [[A, x[0]], '35*7'], [[F], '35*7']]) for (const w of G.typed(o, q, x).list) w.each.forEach((e, i) => { const r = G.evaluate(w.op, w.objs, e.v); ok(!r.bad && r.raw[e.slot] && G.same(r.raw[e.slot], w.slots[i]), `${q} 다시 계산 ${w.name}`); });
   const pl = [{ ...p(1, 2), id: 1, name: 'A' }, { ...l(0, 0, 1, 0), id: 2, name: 'a' }]; ok(ids(pl, '2.5').includes('점선-8') && !ids(pl, 'r2.5').includes('점선-8'), '각도는 소수도 되고 r에서는 빠짐');
+}
+/* 세 점을 지나는 호 셋, 후속 작도 */
+{
+  const o15 = G.byId['점점점-15'], pp = (a, i) => ({ ...p(...a), id: i + 1, name: 'ABC'[i] });
+  for (let t = 0; t < 400; t++) {
+    const os = name([mk.P(), mk.P(), mk.P()]), r = G.evaluate(o15, os, {}); if (r.bad) continue;
+    r.slots.forEach((g, i) => { const e = [0, 1].map(k => G.at1(g, g.arc[0] + k * g.arc[1])); ok(e.every(q => d(q, os[i]) > 1e-6) && g.lab === '가운데 ' + os[i].name, '가운데 점은 끝이 아님'); });
+    ok(Math.abs(r.slots.reduce((a, g) => a + g.arc[1], 0) - 4 * PI) < 1e-6, '호 셋은 원을 두 번 덮음');
+    const a = u(0, 2 * PI), c0 = r.slots[0], q = G.at1(c0, a), k = os.map(x => { const w = G.norm(G.par1(c0, x) - a); return Math.min(w, 2 * PI - w); }), i = k.indexOf(Math.min(...k)); ok(G.within(r.slots[i], q), '가까운 점이 가운데인 호 위에 커서');
+  }
+  const R = os => { const r = G.routes(G.canon(name(os))); return r ? r.list.map(x => x[0]).join('|') : ''; }, T3 = [p(0, 0), p(4, 0), p(0, 3)], tr = [s(0, 0, 4, 0), s(4, 0, 0, 3), s(0, 3, 0, 0)];
+  ok(G.routes(name(T3)).list.length === 11 && R([p(0, 0), p(1, 0), p(2, 0)]).startsWith('한 점이 중심'), '세 점의 후속 작도'); ok(!R(tr).includes('삼각형') && R(tr).includes('중심이 한 선 위'), '이미 닿은 세 선은 삼각형 뺌'); ok(R([s(1, 0, 2, 0), s(3, 1, 1, 2), s(0, 1, 0, 2)]).includes('삼각형'), '떨어진 세 선은 삼각형 길');
+  ok(!R([H, W, l(0, 0, 1, 1)]).includes('삼각형') && G.routes(name([H, l(0, 2, 1, 0), W])).list[0][1].includes('한가운데 평행선'), '한 점에서 만나거나 평행하면 삼각형 없음'); ok(R([p(0, 1), p(3, 2), H]) && !R([p(0, 1), p(0, 3), H]) && R([p(3, 1), p(-1, 4), c(0, 0, 9)]) && R([H, W, c(0, 0, 2)]) && !R([p(0, 1), H, W]) && G.routes(name([H, W])) === null, '되는 배치에서만');
+  ok(G.opsFor(name(T3)).map(o => o.id).join() === '점점점-1,점점점-15,점점점-2', '세 점은 셋만'); ok(G.opsFor(name(tr)).map(o => o.id).join() === '선선선-1', '세 선은 접하는 원만'); ok(G.ops.filter(o => o.quiet).length === 4, '목록에만 두는 것 4');
+}
+/* 해석 */
+{
+  const A = require('./ana.js'), get = (os, gi = 0) => Object.fromEntries((A.analyze(G.canon(name(os))).groups[gi] || { rows: [] }).rows.map(r => [r.k, r.v])), eqs = (os, want) => { const g = get(os); for (const k in want) ok(g[k] === want[k], `해석 ${k}: ${g[k]} (기대 ${want[k]})`); };
+  eqs([s(0, 0, 3, 4)], { 길이: '5', 'Δx, Δy': '3, 4', 기울기: '1.333', 방정식: 'y = 1.333x', 중점: '(1.5, 2)' }); eqs([s(2, -1, 2, 5)], { 기울기: '없음 (세로선)', 방정식: 'x = 2' }); eqs([l(0, 2, 1, -1)], { 방정식: 'y = −x + 2', x절편: '2', y절편: '2' }); eqs([H], { 방정식: 'y = 0', x절편: '없음 (x축과 평행)' });
+  eqs([c(1, -2, 2)], { 넓이: '12.566', 방정식: '(x − 1)² + (y + 2)² = 4' }); eqs([{ ...c(0, 0, 2), arc: [0, PI] }], { 중심각: '180°', '호의 길이': '6.283', '현의 길이': '4' }); eqs([{ ...H, r: [1, Infinity] }], { 시작점: '(1, 0)', 방향: '0°' }); eqs([{ ...H, r: [-Infinity, 1] }], { 방향: '180°' });
+  eqs([p(0, 0), p(3, 4)], { 거리: '5' }); eqs([p(6, 2), s(0, 0, 4, 0)], { '위치 관계': '선 밖에 있음', '수직 거리': '2', '선분까지 최단 거리': '2.828', '수선의 발': '(6, 0) · 연장선 위' }); eqs([p(2, 0), s(0, 0, 4, 0)], { '위치 관계': '선 위에 있음' }); eqs([p(9, 0), s(0, 0, 4, 0)], { '위치 관계': '선의 연장선 위에 있음' });
+  eqs([p(5, 0), c(0, 0, 3)], { '위치 관계': '원 밖에 있음', '접선의 길이': '4', '가장 가까운 점': '(3, 0)' }); eqs([p(3, 0), c(0, 0, 3)], { '위치 관계': '원 위에 있음' }); eqs([p(0, 0), c(0, 0, 3)], { '위치 관계': '원의 중심에 있음' });
+  eqs([H, W], { '위치 관계': '수직으로 만남', 사잇각: '90°', 교점: '(0, 0)' }); eqs([H, l(0, 0, cos(89.9 * PI / 180), sin(89.9 * PI / 180))], { '위치 관계': '한 점에서 만남', 사잇각: '89.9° (다른 쪽 90.1°)' }); eqs([H, l(0, 3, 1, 0)], { '위치 관계': '평행', '두 선 사이 거리': '3' });
+  eqs([H, c(0, 1, 1)], { '위치 관계': '접함', 접점: '(0, 0)' }); eqs([H, c(0, 3, 5)], { '위치 관계': '두 점에서 만남', '현의 길이': '8' }); eqs([H, c(0, 3, 1)], { '위치 관계': '만나지 않음' });
+  for (const [x, r, w] of [[5, 1, '분리'], [3, 1, '외접'], [2, 1, '두 점'], [1, 1, '내접'], [.5, 1, '한 원이'], [0, 1, '동심원']]) ok(get([c(0, 0, 2), c(x, 0, r)])['위치 관계'].startsWith(w), '두 원 ' + w);
+  eqs([p(0, 0), p(4, 0), p(0, 3)], { 둘레: '12', 넓이: '6', 외심: '(2, 1.5)', 내심: '(1, 1)', 수심: '(0, 0)', '각 A': '90°' }); eqs([H, W, l(4, 0, -4, 3)], { 넓이: '6', '외접원의 반지름': '2.5' }); for (const os of [[p(0, 0), p(1, 0), p(2, 0)], [H, W, l(0, 0, 1, 1)], [H, l(0, 1, 1, 0), W]]) ok(A.analyze(name(os)).groups[0].note.includes('삼각형이 되지 않아요') && A.analyze(name(os)).groups.length === 4, '삼각형이 안 되는 이유');
+  /* 모든 조합: 이상한 글자가 없고, 3개면 셋 모두가 쓰인다 */
+  for (const k of ['P', 'L', 'S', 'C', 'PP', 'PL', 'PS', 'PC', 'LL', 'SL', 'SS', 'LC', 'SC', 'CC', 'PPP', 'PPS', 'PPC', 'PSS', 'PLC', 'PCC', 'SSS', 'LLC', 'SCC', 'CCC']) for (let t = 0; t < 40; t++) { const os = name([...k].map((x, i) => { const g = mk[x](); return x === 'C' && (t + i) % 2 ? { ...g, arc: [u(0, 6), u(.2, 6)] } : g; })), r = A.analyze(os), x = A.text(r) + JSON.stringify(r.marks); ok(!/NaN|undefined|Infinity|null/.test(x) && r.groups.length >= (k.length === 3 && !/^(PPP|SSS)$/.test(k) ? 3 : 1), `해석 ${k} ${x.slice(0, 200)}`); }
 }
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;
