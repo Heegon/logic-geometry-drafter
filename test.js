@@ -1,4 +1,4 @@
-/* 실행: node test.js — 만들기 93항목과 예전 그림용 14항목, 보이는 구간, 편집 계산을 검증한다. */
+/* 실행: node test.js — 만들기 86항목과 예전 그림용 24항목, 보이는 구간, 편집 계산을 검증한다. */
 const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
 let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
@@ -44,7 +44,11 @@ const V = {
   '점점선-1': all, '점점선-2': (g, [a, b, l]) => all(g, [a, b]) && on(O(g), l), '점점선-3': (g, [a, b, l]) => par(g, l), '점점원-1': all, '점점원-2': (g, [a, b, c]) => all(g, [a, b]) && on(O(g), c), '점점원-3': (g, [a, b, c]) => eq(g.r, c.r) && eq(d(g, c), d(a, b)),
   '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
 };
-ok(G.ops.length === 107, '규칙 107'); ok(G.ops.filter(o => !o.old).length === 93, '만들기 93항목'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+Object.assign(V, {
+  '점점점-14': all, '1-14': (g, [p], v) => eq(g.x - p.x, v.x) && eq(g.y - p.y, v.y),
+  '1-13': (g, [s]) => { const [a, b] = G.ends(s), [u, w] = g.s; return g.s.length === 2 && g.s.every(x => per(x, s) && eq(G.len(x), G.len(s))) && d(G.ends(u)[0], a) < E && d(G.ends(w)[0], b) < E && par(S(G.ends(u)[1], G.ends(w)[1]), s) && eq(d(G.ends(u)[1], G.ends(w)[1]), G.len(s)); },
+});
+ok(G.ops.length === 110, '규칙 110'); ok(G.ops.filter(o => !o.old).length === 86, '만들기 86항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
 const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
 const counts = {}, made = {};
 for (const o of G.ops) {
@@ -105,6 +109,24 @@ for (const o of G.ops.filter(o => !o.old)) for (let t = 0; t < 80; t++) {
   }
 }
 ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나옴 ' + JSON.stringify(kinds));
+/* 새 선분의 길이는 고른 선과 같다 */
+{
+  const SAME = ['1-3', '점선-2', '점선-8', '선원-2', '선원-5', '선원-8', '선선-2', '선선-5'];
+  for (const id of SAME) for (let t = 0; t < 150; t++) {
+    const o = G.byId[id], os = name([...(o.kinds === 'X' ? 'S' : o.kinds.replace(/L/g, 'S'))].map(k => mk[k]())), r = G.evaluate(o, os, vals(o)), want = Math.max(...os.filter(x => x.t === 'S').map(G.len));
+    for (const g of r.slots.filter(Boolean)) { const x = G.dress(o, os, g); ok(x.r && eq(x.r[1] - x.r[0], want), `${id} 길이 ${x.r && x.r[1] - x.r[0]} / ${want}`); if (id === '1-3') ok(G.ends(os[0]).every(e => G.ends(G.segOf(x)).some(q => eq(d(e, q), off(os[0], g)))), '평행선은 그대로 옮긴 자리'); }
+    const inf = os.map(x => x.t === 'S' ? G.asSeen({ ...x, full: true }) : x), q = G.evaluate(o, inf, vals(o)); for (const g of q.slots.filter(Boolean)) ok(!G.dress(o, inf, g).r, id + ' 무한 직선이면 무한 직선');
+  }
+  const a = { ...s(-1, 0, 5, 0), id: 1, name: 'a' }, run = (id, os, v) => { const o = G.byId[id]; return G.evaluate(o, os, v).slots.filter(Boolean).map(g => G.segOf(G.dress(o, os, g))); }, at = (g, pts, m) => ok(pts.every(p => G.ends(g).some(q => d(p, q) < 1e-6)), m + JSON.stringify(g));
+  at(run('점선-1', [p(0, 0), a])[0], [p(0, -1), p(0, 5)], '선 위의 점에서 세운 수선은 90° 돌린 자리'); at(run('점선-1', [p(1, 3), a])[0], [p(1, 3), p(1, 0)], '선 밖의 점에서는 수선의 발까지'); at(run('점선-2', [p(9, 2), a])[0], [p(3, 2), p(9, 2)], '점이 밖이면 끝이 닿게 민다');
+  at(run('선선-3', [a, { ...s(3, 4, 1, 4), id: 2, name: 'b' }])[0], [p(0, 2), p(4, 2)], '평행한 두 선은 끝을 이은 선의 가운데');
+  const y = G.byId['1-5'], b5 = G.dress(y, [a], G.evaluate(y, [a], {}).slots[0]); ok(eq(b5.r[1] - b5.r[0], 6) && !G.look(y, [a], G.evaluate(y, [a], {}).slots[0]).r, '수직이등분선은 처음에 무한 직선, 줄이면 같은 길이');
+  /* 양 끝이 보이면 어떤 선이든 선분 */
+  const par5 = { ...G.dress(G.byId['1-3'], [a], G.evaluate(G.byId['1-3'], [a], { r: 2 }).slots[0]), id: 9, name: 'p' }, can = g => G.opsFor([g]).filter(o => !G.evaluate(o, [g], { n: 3, r: 1 }).bad).map(o => o.id).join();
+  ok(can(par5) === can(a) && /1-4,1-5,1-6,1-7/.test(can(a)) && G.kindOf(par5) === '선분', '평행선에서도 선분용 항목 ' + can(par5)); ok(can(H) === '1-3', '끝이 없으면 평행선만'); ok(/1-4/.test(can(G.asSeen({ ...a, full: true }))), '늘린 선분은 원래 구간');
+  for (const g of [{ ...H, name: 'h' }, { ...H, name: 'h', r: [0, Infinity] }]) ok(/끝이 없어요/.test(G.evaluate(G.byId['1-4'], [g], {}).bad.msg), '끝이 없는 이유');
+  ok(G.evaluate(G.byId['점선-7'], name([p(0, 5), par5]), {}).slots[0].r === 6, '보이는 길이를 반지름으로');
+}
 /* 다듬기·끊기·합치기 */
 {
   const D = [{ d: 0 }, { d: 1 }], h = { ...s(-3, 0, 3, 0), id: 1 }, w = { ...s(1, -2, 1, 2), id: 2 }, far = { ...s(5, -1, 5, 1), id: 3 }, get = i => ({ 1: h, 2: w, 3: far, 4: k0, 5: k1 })[i], k0 = { ...c(0, 0, 2), id: 4 }, k1 = { ...c(2, 0, 1.5), id: 5 };
@@ -138,6 +160,9 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   ok(G.typed([A], '30', x).list.map(w => w.op.id).slice(0, 2).join() !== '' && G.typed([A], '30', x).list[0].name.includes('기준 선분 a') && G.typed([A], '30', x).list.some(w => w.name.includes('x축')), '점 하나에 30: 선 기준 먼저, x축도');
   for (const q of ['d2*2.5', 'd2*3.', 'd0*3', 'd-1*3', 'd2*0', 'd2*61', 'd2*', 'd', '<', '<30', '<30*3', 'r3*2', '/3*2', 'd5,3', '<30,3']) { const r = G.typed(one, q); ok(!r.list.length && (r.msg || r.no.length), `선 하나에 '${q}' 이유`); }
   ok(G.typed(x, '2*5').msg && G.typed([], '2*5').msg && ids(one, 'd5') === '1-3' && ids(one, 'r5') === '' && ids([O, x[0]], 'd5') === '1-3,점선-11', '선 하나나 점 하나일 때만, r은 반지름 d는 거리 ' + ids([O, x[0]], 'd5'));
+  /* 상대좌표: 점 하나를 고르면 고른 점이 반드시 조건에 들어간다 */
+  const r1 = G.typed([A], '3,2'), r5 = G.typed([A], '3,2*5'); ok(r1.list.length === 1 && r1.list[0].op.id === '1-14' && r1.list[0].slots[0].x === 4 && r1.list[0].slots[0].y === 2, '상대좌표만'); ok(r5.list.length === 1 && r5.list[0].slots.map(g => [g.x, g.y].join()).join(' ') === '4,2 7,4 10,6 13,8 16,10', '이어진 점 5개');
+  ok(ids([O, A], '3,2') === 'xy' && ids(one, '3,2') === 'xy', '다른 것을 골랐으면 원점 기준'); for (const [os, q] of [[[A], '0,0'], [[A], '3,2*2.5'], [[A], '3,2*0'], [[A], '3,2,5'], [one, '3,2*5'], [[], '3,2*5'], [[A, O, F], '3,2'], [[A], '3,2*']]) { const r = G.typed(os, q); ok(!r.list.length && (r.msg || r.no.length), `상대좌표 '${q}' 이유`); }
   /* 다시 계산할 때와 같은 자리인지: 만든 값으로 evaluate 해도 같은 도형 */
   for (const [o, q] of [[one, '2*5'], [[O, x[0]], '35*7'], [[A, x[0]], '35*7'], [[F], '35*7']]) for (const w of G.typed(o, q, x).list) w.each.forEach((e, i) => { const r = G.evaluate(w.op, w.objs, e.v); ok(!r.bad && r.raw[e.slot] && G.same(r.raw[e.slot], w.slots[i]), `${q} 다시 계산 ${w.name}`); });
   const pl = [{ ...p(1, 2), id: 1, name: 'A' }, { ...l(0, 0, 1, 0), id: 2, name: 'a' }]; ok(ids(pl, '2.5').includes('점선-8') && !ids(pl, 'r2.5').includes('점선-8'), '각도는 소수도 되고 r에서는 빠짐');
