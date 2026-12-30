@@ -13,7 +13,7 @@ const f1 = n => String(+n.toFixed(2));
 const VER = 4;
 let doc = [], anns = [], mk = null, nextId = 1, raw = new Map(), geo = new Map(), seen = new Map(), sel = [], open = null, mode = 'sel', vals = {}, pickLen = null;
 const DEF = { pc: null, ps: 7, pp: 'dot', lc: null, lw: 1.5, ld: 'solid' };
-let opts = { grid: true, snap: true, gsnap: false, keep: true, nopt: false, vals: false, def: { ...DEF } };
+let opts = { axis: true, grid: true, snap: true, gsnap: false, keep: true, nopt: false, vals: false, def: { ...DEF } };
 let ghost = false, peek = null, byTouch = false, multi = false, an = null, spot = null, pick0 = null; /* 숨긴 것 보기, 잠깐 보일 숨긴 것, 손가락으로 눌렀는지, 해석에서 여러 개 고르기, 해석 결과, 해석에서 가리킨 자리, 색 창에서 고르는 중 */
 let undo = [], redo = [], view = { x: 0, y: 0, k: 42 }, tipT, flash = [], hover = null, cands = [], hot = [], mark = null, T = null, live = null;
 let typed = null, tyAt = 0, tyOne = -1, ty = null; /* 치고 있는 글자, 지금 보는 뜻, 그 안의 하나(-1은 모두), 풀이 */
@@ -245,13 +245,14 @@ const drawGrid = () => {
   const w = W(), h = H(), g = gridStep(), a = inv(0, h), b = inv(w, 0), ox = X(0), oy = Y(0); let d = '', t = '';
   const dec = Math.max(0, -Math.floor(Math.log10(g) + 1e-9)), num = n => n.toFixed(dec).replace('-', '−');
   const ly = Math.min(Math.max(oy + 15, 15), h - 5), right = ox < 34, lx = right ? Math.max(ox + 5, 5) : Math.min(ox - 5, w - 5), at = 'fill="var(--soft)" font-size="13" style="font-weight:400"';
-  for (let i = Math.ceil(a.x / g); i * g < b.x; i++) { const x = X(i * g); d += `M${x} 0V${h}`; if (i) t += `<text x="${x}" y="${ly}" text-anchor="middle" ${at}>${num(i * g)}</text>`; }
-  for (let i = Math.ceil(a.y / g); i * g < b.y; i++) { const y = Y(i * g); d += `M0 ${y}H${w}`; if (i) t += `<text x="${lx}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}" ${at}>${num(i * g)}</text>`; }
+  for (let i = Math.ceil(a.x / g); i * g < b.x; i++) { const x = X(i * g); d += `M${x} 0V${h}`; if (i && opts.axis) t += `<text x="${x}" y="${ly}" text-anchor="middle" ${at}>${num(i * g)}</text>`; }
+  for (let i = Math.ceil(a.y / g); i * g < b.y; i++) { const y = Y(i * g); d += `M0 ${y}H${w}`; if (i && opts.axis) t += `<text x="${lx}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}" ${at}>${num(i * g)}</text>`; }
+  const grid = opts.grid ? `<path d="${d}" stroke="var(--grid)" stroke-width="1.5" fill="none"/>` : ''; if (!opts.axis) return grid;
   if (ox > 0 && ox < w && oy > 0 && oy < h) t += `<text x="${ox - 5}" y="${oy + 15}" text-anchor="end" ${at}>0</text>`;
   const ax = `<path d="M0 ${oy}H${w}M${ox} 0V${h}" stroke="var(--soft)" stroke-width="1.5" fill="none"/>`;
   if (oy > 0 && oy < h) t += `<text x="${w - 8}" y="${oy - 8}" text-anchor="end" fill="var(--soft)" font-size="15">x</text>`;
   if (ox > 0 && ox < w) t += `<text x="${ox + 8}" y="16" fill="var(--soft)" font-size="15">y</text>`;
-  return `<path d="${d}" stroke="var(--grid)" stroke-width="1.5" fill="none"/>${ax}<g class="ax">${t}</g>`;
+  return `${grid}${ax}<g class="ax">${t}</g>`;
 };
 const cur = () => {
   if (!open) return null;
@@ -286,7 +287,7 @@ const overlay = ms => ms.map(m => {
 }).join('');
 /* 작도판 전체의 그림. out이면 내보낼 그림이라 그린 것과 이름만 */
 const scene = out => {
-  let s = opts.grid ? drawGrid() : '';
+  let s = opts.grid || opts.axis ? drawGrid() : '';
   const c = out ? null : cur(), bad = c && c.r.bad ? c.r.bad.who : [], on = out ? [] : T ? [...T.tg, ...T.rf] : sel, fl = out ? [] : flash, hv = out ? null : hover;
   const ord = [...visible()].sort((a, b) => (geo.get(a.id).t === 'P') - (geo.get(b.id).t === 'P')), aux = !out && !open && cands.length, now = x => typed != null && x.at === tyAt && (tyOne < 0 || x.k === tyOne);
   /* 점 숨기기: 고른 것, 가리킨 것, 고른 도형을 정하는 점, 방금 만든 점, 끄는 점만 보인다 */
@@ -540,7 +541,7 @@ const bar = () => {
   press('ana', mode === 'ana'); press('ghost', ghost); $('ghost').disabled = !ghost && !hiddenOnes().length;
   for (const [k, on] of [['gDraw', !T && mode !== 'ana'], ['ed', T && !TOOLS[T.id].mark], ['gMark', T && TOOLS[T.id].mark], ['gAna', mode === 'ana']]) $(k).classList.toggle('on', !!on);
   $('badge').hidden = !(mode === 'ana' || ghost); $('badge').textContent = ghost ? '숨긴 것 보는 중' : '해석 중'; $('save').disabled = $('png').disabled = $('svg').disabled = !doc.length; press('vals', opts.vals); $('noMarks').disabled = !anns.length; press('light', document.documentElement.classList.contains('light'));
-  press('mSel', mode === 'sel'); press('mPt', mode === 'pt'); press('grid', opts.grid); press('snap', opts.snap); press('gsnap', opts.gsnap); press('nopt', opts.nopt);
+  press('mSel', mode === 'sel'); press('mPt', mode === 'pt'); press('axis', opts.axis); press('grid', opts.grid); press('snap', opts.snap); press('gsnap', opts.gsnap); press('nopt', opts.nopt);
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', !!T && T.id === b.dataset.tool));
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('hide').disabled = !sel.length; $('showAll').disabled = !doc.some(o => o.hid); $('clear').disabled = !doc.length;
   cv.classList.toggle('pt', mode === 'pt');
@@ -593,7 +594,7 @@ const place = q => { const e = q.id || (existing(G.P(q.p.x, q.p.y)) || {}).id; i
 
 /* ───── 편집: 대상을 먼저, 기준을 나중에 ───── */
 const TOOLS = {
-  trimM: { name: '서로 다듬기', tip: '두 선이나 원을 서로의 교점까지 다듬어요. 누른 쪽이 남고, 모자라면 늘어나요. 점을 고르면 그 점에서, 선 밖의 점이면 거기서 내린 수선의 발에서 잘라요. 빈 곳을 우클릭하면 가상점이에요.' },
+  trimM: { name: '서로 다듬기', tip: '두 선이나 원을 서로의 교점까지 다듬어요. 누른 쪽이 남고, 모자라면 늘어나 한 점에서 만나요. 혼자 있는 점을 고르면 그 점에서, 선 밖의 점이면 거기서 내린 수선의 발에서 잘라요. 빈 곳을 우클릭하면 가상점이에요.' },
   trim1: { name: '한쪽 다듬기', tip: '다듬을 것을 남길 쪽에서 누르고, 기준이 되는 선·원·점을 누르세요. 기준은 그대로 남아요.', group: true },
   brk: { name: '끊기', tip: '끊을 선이나 원을 누르고, 기준이 되는 선·원·점을 누르세요. 나누기만 하고 지우지 않아요.', group: true },
   join: { name: '합치기', tip: '같은 직선 위의 두 선, 또는 같은 원 위의 두 호를 하나로 이어요. 먼저 고른 것의 이름이 남아요.' },
@@ -653,7 +654,17 @@ const setRng = (o, e) => {
   /* 끝이 없어지면 끝점과 중점은 마지막 자리에서 선 위의 점으로 남는다 */
   if (kids.some(([k]) => !geo.has(k.id))) { kids.forEach(([k, q]) => { if (!geo.has(k.id)) pin(k, q); }); calc(); }
 };
-const trimBy = (o, at, refsIn) => { const e = G.trim(raw.get(o.id), geo.get(o.id), specs(o), at, refsIn.flatMap(r => cutsBy(o, r))); return e; };
+const trimBy = (o, at, refsIn) => G.trim(raw.get(o.id), geo.get(o.id), specs(o), at, refsIn.flatMap(r => cutsBy(o, r)));
+/* 서로 다듬기에서 선이나 호의 끝에 있는 점을 누르면 그 선이나 호. 여럿이면 커서에 가까운 것. 자를 점을 더 고르는 중이면 점 그대로 */
+const curveOf = (id, p) => {
+  if (!id || !isP(id) || (T.rf.length && T.tg.length)) return id || null; const g = geo.get(id);
+  const list = visible().filter(o => { const c = geo.get(o.id); if (c.t === 'P') return false; const s = G.shown(c, c); return s && s.some(t => isFinite(t) && G.dist(G.at1(c, t), g) < 1e-6); }).map(o => [T.tg.includes(o.id), curveDist(geo.get(o.id), p), o.id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return list.length ? list[0][2] : id;
+};
+/* 둘이 함께 갈 교점 하나: 누른 두 자리에서 잰 거리의 합이 가장 작은 것. 고른 순서와 상관없다 */
+const corner = (a, b) => G.meet(raw.get(a.id), raw.get(b.id)).filter(Boolean).map(p => [Math.round((G.dist(p, T.at[a.id]) + G.dist(p, T.at[b.id])) * 1e7), p]).sort((u, v) => u[0] - v[0] || u[1].x - v[1].x || u[1].y - v[1].y).map(u => u[1])[0];
+/* 완전한 원은 끝이 없어 두 교점에서 자르고, 나머지는 함께 고른 교점까지 자르거나 늘인다 */
+const trimTo = (o, ref, w) => G.trim(raw.get(o.id), geo.get(o.id), specs(o), T.at[o.id], cutsBy(o, ref).filter(c => whole(o) || G.dist(c.p, w) < 1e-5));
 const after = (ids, msg) => { reset(); all(); blink(ids); draw(); say(msg); };
 const onEdit = (id, p, q, shift) => {
   live = null; const t = TOOLS[T.id];
@@ -665,9 +676,9 @@ const onEdit = (id, p, q, shift) => {
     else if (T.tg.includes(id)) return say('다른 것을 골라 주세요.');
     else { if (T.rf.length && T.tg.length) return say('점에서 자를 때는 선이나 원을 하나만 골라요.'); T.tg.push(id); T.at[id] = p; }
     if (T.tg.length === 2) {
-      const [a, b] = T.tg.map(byId), ea = trimBy(a, T.at[a.id], [b.id]), eb = trimBy(b, T.at[b.id], [a.id]);
-      if (!ea && !eb) { reset(); all(); return say(G.meet(raw.get(a.id), raw.get(b.id)).some(Boolean) ? '다듬을 부분이 없어요. 완전한 원은 교점이 2개 있어야 잘려요.' : '연장해도 만나지 않아서 다듬을 수 없어요.'); }
-      snap(); if (ea) setRng(a, ea); if (eb) setRng(b, eb); return after([a.id, b.id], ea && eb ? '서로 다듬었어요.' : '한쪽은 다듬을 부분이 없어서 그대로 두었어요.');
+      const [a, b] = T.tg.map(byId), w = corner(a, b), ea = w && trimTo(a, b.id, w), eb = w && trimTo(b, a.id, w), still = [a, b].some(whole);
+      if (!ea && !eb) { reset(); all(); return say(w ? (still ? '다듬을 부분이 없어요. 완전한 원은 끝이 없어서 교점이 2개 있어야 잘려요.' : '이미 그 교점에서 끝이 만나 있어요.') : '연장해도 만나지 않아서 다듬을 수 없어요.'); }
+      snap(); if (ea) setRng(a, ea); if (eb) setRng(b, eb); return after([a.id, b.id], ea && eb ? '서로 다듬었어요.' : still ? '완전한 원은 접점이 하나라 자를 수 없어서 그대로 두고, 상대만 다듬었어요.' : '한쪽은 이미 그 교점에서 끝나서 그대로 두었어요.');
     }
     if (T.tg.length && T.rf.length >= (whole(byId(T.tg[0])) ? 2 : 1)) {
       const o = byId(T.tg[0]), g = raw.get(o.id);
@@ -1150,7 +1161,7 @@ const up = e => {
     if (doc.length === n) { undo.pop(); if (joinSel(id, sel)) { say(`${names([id])}도 함께 골랐어요.`); return all(); } return say('이미 점이 있는 자리예요.'); }
     blink([id], 700); typed = null; if (joinSel(id, sel)) say(`${names([id])}도 함께 골랐어요.`); return all();
   }
-  if (T) return onEdit(g.u.id || null, p, snapAt(g.x, g.y, g.touch), g.shift);
+  if (T) return onEdit(T.id === 'trimM' ? curveOf(g.u.id, p) : g.u.id || null, p, snapAt(g.x, g.y, g.touch), g.shift);
   if (g.u.c && !pickLen) return choose(g.u.c, g.x, g.y);
   if (g.u.id) return toggle(g.u.id);
   if (g.u.tip) { if (sel.length === 3) return say('한 번에 3개까지 고를 수 있어요.'); const id = add({ ...g.u.tip.o, tmp: true }, 'P'); sel = [...sel, id]; open = null; mark = null; calc(); all(); return say(`${G.jo(names([id]), '을/를')} 골랐어요. ${names([g.u.tip.o.par[0]])}의 끝점이에요.`); }
@@ -1191,7 +1202,7 @@ $('ed').addEventListener('click', e => { const b = e.target.closest('[data-tool]
 $('undo').onclick = () => go(undo, redo); $('redo').onclick = () => go(redo, undo);
 $('hide').onclick = () => { snap(); doc.forEach(o => { if (sel.includes(o.id)) o.hid = true; }); sel = []; open = null; typed = null; all(); };
 $('showAll').onclick = () => { snap(); doc.forEach(o => delete o.hid); all(); };
-for (const k of ['grid', 'snap', 'gsnap', 'nopt']) $(k).onclick = () => { opts[k] = !opts[k]; bar(); draw(); save(); };
+for (const k of ['axis', 'grid', 'snap', 'gsnap', 'nopt']) $(k).onclick = () => { opts[k] = !opts[k]; bar(); draw(); save(); };
 $('clear').onclick = () => { const was = pack(true); snap(true); doc = []; anns = []; leave('sel'); fit(); try { localStorage.setItem(LAST, was); } catch {} say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
 $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit;
 const aside = document.querySelector('aside');
@@ -1279,7 +1290,7 @@ const load = s => {
 const boot = d => {
   let s = d && d.doc ? d : null; if (!s) try { s = JSON.parse(localStorage.getItem('logic-geo-1')); } catch {}
   if (s && Array.isArray(s.doc) && s.doc.every(o => ['free', 'on', 'end', 'tip', 'xf'].includes(o.op) || G.byId[o.op])) {
-    view = s.view || view; if (s.opts) opts = { ...opts, ...s.opts, def: { ...DEF, ...s.opts.def } }; for (const k of ['pc', 'lc']) if (opts.def[k] === '#14110f') opts.def[k] = null; load(s);
+    view = s.view || view; if (s.opts) opts = { ...opts, axis: s.opts.grid !== false, ...s.opts, def: { ...DEF, ...s.opts.def } }; for (const k of ['pc', 'lc']) if (opts.def[k] === '#14110f') opts.def[k] = null; load(s);
     if (!doc.length) try { const w = localStorage.getItem(LAST); if (w) undo.push(w); } catch {}
     all();
   } else { sample(); all(); fit(); }
