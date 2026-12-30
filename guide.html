@@ -35,7 +35,7 @@ svg.fig text{font-weight:500;paint-order:stroke;stroke:var(--bg);stroke-width:4p
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:22px 0 30px}
 table{border-collapse:collapse;width:100%;margin:14px 0 30px}
 th,td{text-align:left;vertical-align:top;padding:11px 16px 11px 0;border-bottom:1px solid var(--line);line-height:1.55}
-th{font-weight:500;font-size:15px;color:var(--soft)}td:first-child{white-space:nowrap}
+th{white-space:nowrap;font-weight:500;font-size:15px;color:var(--soft)}td:first-child{white-space:nowrap}
 .k td:first-child{width:11.5em}
 kbd{font:500 16px/1.4 ui-monospace,"SF Mono",Consolas,monospace;background:var(--pick);border-radius:5px;padding:2px 8px;white-space:nowrap}
 .form{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;column-gap:34px;margin:20px 0 24px;border-block:1px solid var(--line);padding:18px 0}
@@ -103,8 +103,8 @@ dl{margin:18px 0 0}dt{font-weight:600;padding-top:16px;border-top:1px solid var(
 <tr><td><kbd data-sel="a">d2</kbd></td><td>선</td><td>거리가 2인 평행선</td></tr>
 <tr><td><kbd data-sel="A">&lt;30</kbd></td><td>점</td><td>그 점을 지나는 30° 직선. 점이 선 위에 있으면 그 선에서, 아니면 x축에서 재요.</td></tr>
 <tr><td><kbd data-sel="a">/3</kbd></td><td>선분</td><td>3등분점</td></tr>
-<tr><td><kbd data-sel="a">3</kbd></td><td>선분</td><td>앞 글자가 없으니 가능한 뜻이 모두 나와요. 거리가 3인 평행선과 3등분점 가운데 Tab으로 골라요.</td></tr>
-<tr><td><kbd data-sel="a">3.</kbd></td><td>선분</td><td><b>숫자 뒤에 점을 찍으면 실수</b>로 읽어서 등분은 빠지고, 거리가 3인 평행선만 나와요. <kbd data-sel="a">2.5</kbd>도 마찬가지예요.</td></tr>
+<tr><td><kbd data-sel="a">3</kbd></td><td>무엇이든</td><td>앞 글자가 없으니 고른 것에 따라 <b>등분, 거리, 반지름, 각도</b> 가운데 가능한 뜻이 모두 나와요. 선분이면 3등분점과 거리가 3인 평행선이에요. Tab으로 골라요.</td></tr>
+<tr><td><kbd data-sel="A">3.</kbd></td><td>무엇이든</td><td>숫자 뒤에 점을 찍으면 실수예요. 개수가 될 수 없으니 등분은 빠지고 <b>거리, 반지름, 각도</b>만 나와요. 점이면 반지름이 3인 원과 3° 직선이에요. <kbd data-sel="a">2.5</kbd>처럼 소수를 쳐도 같아요.</td></tr>
 <tr><td><kbd data-sel="">3,5</kbd></td><td>없음</td><td>좌표 (3, 5)에 점</td></tr>
 <tr><td><kbd data-sel="A">3,2</kbd></td><td>점 하나</td><td>그 점에서 오른쪽으로 3, 위로 2 떨어진 점. 고른 점이 조건이 되니까요.</td></tr>
 </tbody></table>
