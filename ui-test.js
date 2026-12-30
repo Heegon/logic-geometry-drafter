@@ -183,7 +183,7 @@ const parts = {
     const h = await page(b, T3, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await pick(h); await h.click('#fit'); const [x, y] = await h.evaluate(async () => { const v = JSON.parse(localStorage.getItem('logic-geo-1')).view, c = Geo.evaluate(Geo.byId['점점점-1'], [[-4, 0], [-2, 4], [3, 4]].map(([x, y], i) => ({ ...Geo.P(x, y), id: i + 1 })), {}).slots[0], t = Geo.par1(c, { x: -2, y: 4 }) - .35, z = document.querySelector('#cv').getBoundingClientRect(); return [z.x + z.width / 2 + (c.x + c.r * Math.cos(t) - v.x) * v.k, z.y + z.height / 2 - (c.y + c.r * Math.sin(t) - v.y) * v.k]; }); await h.touchscreen.tap(x, y); ok((await h.tip()).includes('길게 누르면'), '손가락으로 만들면 길게 누르기를 알려 줌: ' + await h.tip());
   },
   async 메뉴(b) {
-    const p = await page(b, CROSS); ok(await p.locator('header button').count() === 34 && await p.locator('header button svg').count() === 34, '아이콘 단추 34개'); ok((await p.locator('header button').evaluateAll(a => a.filter(b => !b.title || !b.getAttribute('aria-label')).length)) === 0, '모든 단추에 이름'); ok((await p.locator('.grp small').allInnerTexts()).join() === '파일,그리기,편집,해석,표시,보기,되돌리기', '묶음 이름'); const on = () => p.locator('.grp.on small').allInnerTexts();
+    const p = await page(b, CROSS); ok(await p.locator('header button').count() === 35 && await p.locator('header button svg').count() === 35, '아이콘 단추 35개'); ok((await p.locator('header button').evaluateAll(a => a.filter(b => !b.title || !b.getAttribute('aria-label')).length)) === 0, '모든 단추에 이름'); ok((await p.locator('.grp small').allInnerTexts()).join() === '파일,그리기,편집,해석,표시,보기,되돌리기,도움말', '묶음 이름'); const on = () => p.locator('.grp.on small').allInnerTexts();
     ok((await on()).join() === '그리기', '지금 묶음'); await p.tool('trimM'); ok((await on()).join() === '편집', '편집 묶음'); await p.click('#ana'); ok((await on()).join() === '해석', '해석 묶음'); await p.click('#mSel'); await p.shot('menu');
     await p.click('#clear'); ok(await p.steps() === 0, '모두 지우기'); await p.reload(); await p.waitForTimeout(200); ok(await p.steps() === 0 && await p.locator('#undo').isEnabled(), '새로 고쳐도 취소 가능'); await p.click('#undo'); ok(await p.steps() === 6, '지우기 전 그림이 돌아옴');
     for (const w of [1280, 1000, 900]) { await p.setViewportSize({ width: w, height: 760 }); ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.grp')].every(g => new Set([...g.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().top))).size === 1)), `너비 ${w}: 묶음이 갈라지지 않음`); }
@@ -259,6 +259,14 @@ const parts = {
     /* 예전 그림(ver 2)의 선은 길이가 그대로 */
     const doc = [...AB, ln(5, 'a', 1, 2), { id: 7, name: 'p', op: '1-3', par: [5], v: { r: 2 }, slot: 0 }, { id: 8, name: 'q', op: '1-5', par: [5], v: {}, slot: 0 }], w = async v => { const p = await page(b, doc, {}, { ver: v }); await p.step('p'); const t = (await p.innerText('#sel')).split('\n')[0], n = await p.locator('.inf').count(); return [t, n, (await p.list()).includes('중점')]; }, o = await w(2), n = await w(3);
     ok(!o[0].includes('길이 8 ') && o[1] === 0 && o[2], '예전 그림은 길이 그대로, 중점은 나옴: ' + o); ok(n[0].includes('길이 8'), '새 그림은 같은 길이: ' + n);
+  },
+  async 설명서(b) {
+    const p = await page(b, [...AB, ln(5, 'a', 1, 2)]), [g] = await Promise.all([p.context().waitForEvent('page'), p.click('#guide')]); await g.waitForLoadState(); ok((await g.title()) === '논리 작도기 설명서', '설명서 단추로 새 창에서 열림'); ok(await p.steps() === 3, '작도는 그대로');
+    ok(await g.evaluate(() => [...document.querySelectorAll('nav a')].every(a => document.querySelector(a.getAttribute('href')))), '차례가 모두 이어짐');
+    /* 설명서에 적은 입력은 모두 실제로 되어야 한다 */
+    const ex = await g.locator('kbd[data-sel]').evaluateAll(l => l.map(k => [k.dataset.sel, k.textContent])); for (const [s, t] of ex) { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); if (s) await p.step(s); await p.keyboard.type(t); ok((await p.innerText('#mean')).includes('Enter 만들기'), `설명서의 ‘${t}’: ` + (await p.innerText('#mean')).split('\n')[0]); }
+    for (const width of [360, 720, 1280]) { await g.setViewportSize({ width, height: 800 }); ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `설명서 가로 넘침 없음 (${width})`); }
+    await p.click('#light'); await g.reload(); ok(await g.evaluate(() => document.documentElement.classList.contains('light')), '설명서도 고른 바탕을 따름');
   },
   async 화면크기(b) {
     const m = await page(b, CROSS, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '휴대폰 가로 넘침 없음'); await m.touchscreen.tap(...await m.at(-4, 0)); await m.touchscreen.tap(...await m.at(4, 0)); ok(await m.aux() > 0, '손가락으로 고르기'); await m.shot('phone');
