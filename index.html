@@ -33,7 +33,7 @@ header .f{opacity:.5}header .dsh{stroke-dasharray:2.5 2.2}header .al{stroke:var(
 #tip small{display:block;font-size:14px;line-height:1.4}
 #fact{position:absolute;z-index:2;pointer-events:none;width:max-content;max-width:min(300px,calc(100% - 8px));background:var(--bg);border:1px solid var(--soft);border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.4;box-shadow:0 6px 20px #0003}#fact[hidden]{display:none}#fact b{display:block;font-weight:500;font-size:15px;color:var(--why)}#fact small{display:block;color:var(--soft);font-size:14px}
 #sel .why{margin-top:8px;font-size:14px;line-height:1.45}.why b{font-weight:500;color:var(--ink);display:block}
-.lead{margin:0;padding:0 16px 6px;font-size:14px;color:var(--soft)}.next{margin:0;padding:0 16px 8px}.next div{padding:7px 0;border-bottom:1px solid var(--line)}.next dt{font-weight:500;line-height:1.35}.next dd{margin:0;font-size:14px;color:var(--soft);line-height:1.4}
+.lead{margin:0;padding:0 16px 6px;font-size:14px;color:var(--soft)}.next{margin:0;padding:0 16px 8px;list-style:none}.next li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--soft);line-height:1.4}.next b{display:block;font-weight:500;font-size:16px;line-height:1.35;color:var(--ink)}.next svg{width:64px;height:64px;border-radius:6px;background:var(--bg);border:1px solid var(--line);color:var(--ink);opacity:.55}
 #zoom{position:absolute;right:12px;bottom:12px;display:grid;gap:4px}
 #zoom button{background:var(--bg);border:1px solid var(--line);width:44px;padding:0;font-size:20px}
 aside{border-left:1px solid var(--line);overflow-y:auto;overscroll-behavior:contain;background:var(--bg)}
@@ -105,5 +105,5 @@ select{font:inherit;color:inherit;border:1px solid var(--soft);border-radius:6px
 <div id="zoom"><button id="zin" aria-label="확대">+</button><button id="zout" aria-label="축소">−</button><button id="fit" aria-label="화면에 맞추기" title="화면에 맞추기">⤢</button></div></main>
 <aside aria-label="후보와 작도 순서"><div id="sel" class="pad"></div><div id="shape"></div><div id="list"></div><div id="hist"></div></aside>
 <!-- 고칠 때마다 숫자를 올린다. 브라우저에 남은 옛 파일과 섞이지 않게 한다 -->
-<script src="geo.js?v=10"></script><script src="ana.js?v=10"></script><script src="app.js?v=10"></script>
+<script src="geo.js?v=11"></script><script src="ana.js?v=11"></script><script src="app.js?v=11"></script>
 </body></html>
