@@ -1,4 +1,4 @@
-/* 실행: node test.js — 만들기 80항목과 예전 그림용 31항목, 보이는 구간, 편집, 해석 계산을 검증한다. */
+/* 실행: node test.js — 만들기 81항목과 예전 그림용 31항목, 보이는 구간, 편집, 해석 계산을 검증한다. */
 const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
 let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
@@ -42,13 +42,13 @@ const V = {
   '점점점-6': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return off(g, p) < E && per(g, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }), '점점점-7': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return off(g, p) < E && par(g, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }), '점점점-8': (g, o) => o.some((p, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]], l = G.L(b.x, b.y, c.x - b.x, c.y - b.y); return off(l, g) < E && eq(d(g, p), off(l, p)); }),
   '점점점-9': (g, [a, b, c]) => eq(3 * g.x, a.x + b.x + c.x) && eq(3 * g.y, a.y + b.y + c.y), '점점점-10': (g, o) => o.every((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return abs((g.x - a.x) * (b.x - c.x) + (g.y - a.y) * (b.y - c.y)) < E * (1 + d(g, a)) * 10; }), '점점점-11': (g, o) => o.some((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return eq(g.x + a.x, b.x + c.x) && eq(g.y + a.y, b.y + c.y); }), '점점점-12': (g, o) => o.some((a, i) => on(O(g), a) && eq(g.r, d(o[(i + 1) % 3], o[(i + 2) % 3]))), '점점점-13': (g, o) => o.some((a, i) => { const [b, c] = [o[(i + 1) % 3], o[(i + 2) % 3]]; return mirrorOK(g, a, G.L(b.x, b.y, c.x - b.x, c.y - b.y)); }),
   '점점선-1': all, '점점선-2': (g, [a, b, l]) => all(g, [a, b]) && on(O(g), l), '점점선-3': (g, [a, b, l]) => par(g, l), '점점원-1': all, '점점원-2': (g, [a, b, c]) => all(g, [a, b]) && on(O(g), c), '점점원-3': (g, [a, b, c]) => eq(g.r, c.r) && eq(d(g, c), d(a, b)),
-  '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
+  '점선선-1': all, '점선선-2': (g, o) => role(g, o, 'LS'), '점선원-1': all, '점선원-2': (g, o) => role(g, o, 'LS'), '점원원-1': all, '선선선-1': all, '선선선-4': (g, o) => { const h = o.map(x => d(g, G.foot(g, G.li(x)))); return h.every(x => eq(x, h[0])); }, '선선선-2': (g, o) => role(g, o, 'LS'), '선선선-3': (g, o) => g.s.every(s => o.some(l => G.ends(s).every(p => on(p, l)))), '선선원-1': all, '선선원-2': (g, o) => role(g, o, 'C'), '선선원-3': (g, o) => role(g, o, 'LS'), '선원원-1': all, '선원원-2': (g, o) => role(g, o, 'LS'), '원원원-1': all,
 };
 Object.assign(V, {
   '점점점-14': all, '점점점-15': (g, o) => all(g, o) && g.arc && o.every(p => G.within(g, p)) && o.filter(p => G.ends && [0, 1].some(k => d(p, G.at1(g, g.arc[0] + k * g.arc[1])) < E)).length === 2, '1-14': (g, [p], v) => eq(g.x - p.x, v.x) && eq(g.y - p.y, v.y),
   '1-13': (g, [s]) => { const [a, b] = G.ends(s), [u, w] = g.s; return g.s.length === 2 && g.s.every(x => per(x, s) && eq(G.len(x), G.len(s))) && d(G.ends(u)[0], a) < E && d(G.ends(w)[0], b) < E && par(S(G.ends(u)[1], G.ends(w)[1]), s) && eq(d(G.ends(u)[1], G.ends(w)[1]), G.len(s)); },
 });
-ok(G.ops.length === 111, '규칙 111'); ok(G.ops.filter(o => !o.old).length === 80, '만들기 80항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+ok(G.ops.length === 112, '규칙 112'); ok(G.ops.filter(o => !o.old).length === 81, '만들기 81항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
 const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
 const counts = {}, made = {};
 for (const o of G.ops) {
@@ -87,7 +87,7 @@ for (const [id, os, want, v] of [
   ['점점선-1', [p(0, 1), p(3, 2), H], 2], ['점점선-1', [p(0, 1), p(3, 1), H], 1], ['점점선-1', [p(0, 1), p(3, -1), H], N], ['점점선-1', [p(0, 0), p(3, 1), H], 1], ['점점선-1', [p(0, 0), p(3, 0), H], N], ['점점선-2', [p(0, 1), p(0, 3), H], N], ['점점선-2', [p(0, 1), p(0, -1), H], M], ['점점선-3', [p(0, 1), p(1, 1), H], I],
   ['점점원-1', [p(3, 1), p(-1, 4), c(0, 0, 1)], 2], ['점점원-1', [p(.2, .1), p(3, 1), c(0, 0, 1)], N], ['점점원-1', [p(1, 0), p(3, 1), c(0, 0, 1)], 1], ['점점원-1', [p(1, 0), p(0, 1), c(0, 0, 1)], N], ['점점원-2', [p(5, 0), p(7, 0), c(0, 0, 1)], N],
   ['점선선-1', [p(2, 1), H, W], 2], ['점선선-1', [p(0, 0), H, W], N], ['점선선-1', [p(0, 0), H, l(0, 1, 1, 0)], 1], ['점선선-1', [p(0, 3), H, l(0, 1, 1, 0)], N], ['점선선-1', [p(0, .4), H, l(0, 1, 1, 0)], 2], ['점선원-1', [p(0, 3), H, c(0, -3, 1)], N], ['점원원-1', [p(0, 0), c(0, 0, 1), c(0, 0, 3)], N],
-  ['선선선-1', [H, W, l(3, 0, -1, 1)], 4], ['선선선-1', [H, l(0, 1, 1, 0), W], 2], ['선선선-1', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-1', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-2', [H, W, l(3, 0, -1, 2)], 6], ['선선선-2', [H, W, l(3, 0, -1, 1)], 5], ['선선선-2', [H, l(0, 1, 1, 0), W], 5], ['선선선-2', [H, l(-1, 0, 1, Math.sqrt(3)), l(1, 0, -1, Math.sqrt(3))], 3], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 2, 1, 0)], M], ['선선선-2', [H, W, l(0, 0, 1, 1)], M], ['선선선-2', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-3', [H, l(0, 1, 1, 0), W], N], ['선선선-3', [H, W, l(3, 0, -1, 1)], 1],
+  ['선선선-1', [H, W, l(3, 0, -1, 1)], 4], ['선선선-4', [H, W, l(3, 0, -1, 1)], 4], ['선선선-4', [H, l(0, 1, 1, 0), W], 2], ['선선선-4', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-4', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-1', [H, l(0, 1, 1, 0), W], 2], ['선선선-1', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-1', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-2', [H, W, l(3, 0, -1, 2)], 6], ['선선선-2', [H, W, l(3, 0, -1, 1)], 5], ['선선선-2', [H, l(0, 1, 1, 0), W], 5], ['선선선-2', [H, l(-1, 0, 1, Math.sqrt(3)), l(1, 0, -1, Math.sqrt(3))], 3], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 2, 1, 0)], M], ['선선선-2', [H, W, l(0, 0, 1, 1)], M], ['선선선-2', [H, W, l(0, 0, 1, 1.3)], N], ['선선선-2', [H, l(0, 1, 1, 0), l(0, 3, 1, 0)], N], ['선선선-3', [H, l(0, 1, 1, 0), W], N], ['선선선-3', [H, W, l(3, 0, -1, 1)], 1],
   ['선원원-1', [H, c(0, 3, 1), c(0, -3, 1)], N], ['원원원-1', [c(0, 0, 1), c(0, 0, 2), c(0, 0, 3)], N], ['원원원-1', [c(0, 0, 1), c(5, 0, 1), c(0, 6, 1.5)], 8],
 ]) {
   const o = G.byId[id], r = G.evaluate(o, G.canon(name(os)), v || {}), got = r.bad ? r.bad.kind : r.slots.filter(Boolean).length;
@@ -177,9 +177,22 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
     const a = u(0, 2 * PI), c0 = r.slots[0], q = G.at1(c0, a), k = os.map(x => { const w = G.norm(G.par1(c0, x) - a); return Math.min(w, 2 * PI - w); }), i = k.indexOf(Math.min(...k)); ok(G.within(r.slots[i], q), '가까운 점이 가운데인 호 위에 커서');
   }
   const R = os => { const r = G.routes(G.canon(name(os))); return r ? r.list.map(x => x[0]).join('|') : ''; }, T3 = [p(0, 0), p(4, 0), p(0, 3)], tr = [s(0, 0, 4, 0), s(4, 0, 0, 3), s(0, 3, 0, 0)];
-  ok(G.routes(name(T3)).list.length === 11 && R([p(0, 0), p(1, 0), p(2, 0)]).startsWith('한 점이 중심'), '세 점의 후속 작도'); ok(!R(tr).includes('삼각형') && R(tr).includes('중심이 한 선 위'), '이미 닿은 세 선은 삼각형 뺌'); ok(R([s(1, 0, 2, 0), s(3, 1, 1, 2), s(0, 1, 0, 2)]).includes('삼각형'), '떨어진 세 선은 삼각형 길');
+  ok(G.routes(name(T3)).list.length === 10 && R(T3).includes('평행사변형') && !R([p(0, 0), p(1, 0), p(2, 0)]), '세 점의 후속 작도'); ok(!R(tr).includes('삼각형') && R(tr).includes('중심이 한 선 위'), '이미 닿은 세 선은 삼각형 뺌'); ok(R([s(1, 0, 2, 0), s(3, 1, 1, 2), s(0, 1, 0, 2)]).includes('삼각형'), '떨어진 세 선은 삼각형 길');
   ok(!R([H, W, l(0, 0, 1, 1)]).includes('삼각형') && G.routes(name([H, l(0, 2, 1, 0), W])).list[0][1].includes('한가운데 평행선'), '한 점에서 만나거나 평행하면 삼각형 없음'); ok(R([p(0, 1), p(3, 2), H]) && !R([p(0, 1), p(0, 3), H]) && R([p(3, 1), p(-1, 4), c(0, 0, 9)]) && R([H, W, c(0, 0, 2)]) && !R([p(0, 1), H, W]) && G.routes(name([H, W])) === null, '되는 배치에서만');
-  ok(G.opsFor(name(T3)).map(o => o.id).join() === '점점점-1,점점점-15,점점점-2', '세 점은 셋만'); ok(G.opsFor(name(tr)).map(o => o.id).join() === '선선선-1', '세 선은 접하는 원만'); ok(G.ops.filter(o => o.quiet).length === 4, '목록에만 두는 것 4');
+  ok(G.opsFor(name(T3)).map(o => o.id).join() === '점점점-1,점점점-15,점점점-2', '세 점은 셋만'); ok(G.opsFor(name(tr)).map(o => o.id).join() === '선선선-1,선선선-4', '세 선은 접하는 원과 중심'); ok(G.ops.filter(o => o.quiet).length === 4, '목록에만 두는 것 4');
+}
+/* 내심과 방심: 접하는 원의 중심과 같고, 삼각형이 뒤집혀도 이름이 바뀌지 않는다 */
+{
+  const C3 = G.byId['선선선-4'], T1 = G.byId['선선선-1'], nam = os => G.canon(os.map((o, i) => ({ ...o, id: i + 1, name: 'abc'[i] })));
+  for (let t = 0; t < 400; t++) {
+    const q = [0, 1, 2].map(() => p(u(-5, 5), u(-5, 5))), os = nam([[0, 1], [1, 2], [2, 0]].map(([i, j]) => s(q[i].x, q[i].y, q[j].x, q[j].y))), a = G.evaluate(C3, os).slots, b = G.evaluate(T1, os).slots.filter(Boolean);
+    if (b.length < 4) continue;
+    ok(a.length === 4 && a.every(x => b.some(y => d(x, y) < 1e-4)), '중심 넷'); ok(a[0].lab === '내심' && d(a[0], b.reduce((m, y) => y.r < m.r ? y : m)) < 1e-4 && a.slice(1).every(x => x.lab === '방심'), '내심은 가장 작은 원');
+  }
+  for (const id of Object.values(G.NEXT).flat().map(x => x[0])) for (let t = 0; t < 40; t++) {
+    const k = G.byId[id].kinds, os = G.canon([...k].map((c, i) => ({ ...(c === 'P' ? p(u(-5, 5), u(-5, 5)) : c === 'L' ? s(u(-5, 5), u(-5, 5), u(-5, 5), u(-5, 5)) : G.C(p(u(-5, 5), u(-5, 5)), u(1, 4))), id: i + 1, name: 'n' + i })));
+    const z = G.sketch(id, os), n = { '점점점-4': 3, '점점점-3': 1, '점점점-11': 5 }[id] || (/^중심이/.test(G.byId[id].name) ? 2 : 0); ok(!z.gs.length || !n || z.gs.length === n, `${id} 그림 ${z.gs.length}`); ok(!JSON.stringify(z).includes('null'), id + ' 그림 값');
+  }
 }
 /* 해석 */
 {

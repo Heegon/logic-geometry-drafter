@@ -198,7 +198,7 @@ const findCands = () => {
       if (!g0) return; const g = G.look(op, objs, g0);
       const was = !open && (g.t === 'T' ? g.s.every(existing) : drawn(op, g)); if (was && !ARC.includes(op.id)) return;
       if (!open && cands.some(c => G.same(c.g, g) && !(ARC.includes(op.id) && ARC.includes(c.op.id)))) return;
-      cands.push({ op, slot, g, ...(was && { done: was.id }), title: op.name + (g0.lab ? ` · ${g0.lab}` : '') + (g0.ext ? ' · 연장하면 만나는 점' : '') });
+      cands.push({ op, slot, g, ...(was && { done: was.id }), title: g0.why ? g0.lab : op.name + (g0.lab ? ` · ${g0.lab}` : '') + (g0.ext ? ' · 연장하면 만나는 점' : '') });
     });
   }
 };
@@ -349,14 +349,14 @@ const draw = () => { const s = scene(); fact(); cv.innerHTML = s; };
 let fy0 = null;
 const fact = () => {
   const b = $('fact'), c = hot.length && $('pick').hidden ? cands[hot[0]] : null, op = c && c.op, gh = ghost && hover && hot.xy && geo.get(hover); if (!gh && (!c || !(hot.xy || fy0 != null))) { b.hidden = true; return; }
-  b.innerHTML = gh ? `<b>${esc(G.nm(gh))}</b><span>누르면 다시 보여요.</span>` : `<b>${esc(hot.xy ? c.title : op.name)}${hot.xy && hot.length > 1 && !(c.w && c.w.batch) ? ` 외 ${hot.length - 1}개` : ''}</b>${op && op.fact ? `<span>${esc(op.fact)}</span>` : ''}${op && op.arcs && hot.xy && !open ? '<small>우클릭하면 원</small>' : ''}`; b.hidden = false;
+  b.innerHTML = gh ? `<b>${esc(G.nm(gh))}</b><span>누르면 다시 보여요.</span>` : `<b>${esc(hot.xy ? c.title : op.name)}${hot.xy && hot.length > 1 && !(c.w && c.w.batch) ? ` 외 ${hot.length - 1}개` : ''}</b>${op && op.fact ? `<span>${esc((hot.xy && c.g.why) || op.fact)}</span>` : ''}${op && op.arcs && hot.xy && !open ? '<small>우클릭하면 원</small>' : ''}`; b.hidden = false;
   const w = b.offsetWidth, h = b.offsetHeight, [x, y] = hot.xy || [W() - w - 24, fy0];
   b.style.left = Math.max(4, x + 18 + w > W() - 4 && hot.xy ? x - w - 18 : hot.xy ? x + 18 : x) + 'px'; b.style.top = Math.max(4, Math.min(H() - h - 4, hot.xy ? y + 18 : y)) + 'px';
 };
 /* 방금 자르고 남지 않은 쪽 */
 const lost = () => live && raw.has(live.id) ? live.ps.filter((_, i) => i !== live.k).map(e => G.ranged(raw.get(live.id), e, i => geo.get(i))) : [];
 /* 후보 옆의 작은 그림 */
-const thumb = (objs, slots) => {
+const thumb = (objs, slots, base = []) => {
   const box = [], pt = (x, y) => box.push([x, y]);
   const grow = g => { if (g.seg) grow(g.seg); else if (g.t === 'P') pt(g.x, g.y); else if (g.t === 'S') { pt(g.x1, g.y1); pt(g.x2, g.y2); } else if (g.t === 'C') { if (g.arc) for (let i = 0; i < 9; i++) { const p = G.at1(g, g.arc[0] + g.arc[1] * i / 8); pt(p.x, p.y); } else { pt(g.x - g.r, g.y - g.r); pt(g.x + g.r, g.y + g.r); } } else if (g.t === 'L' && g.r && isFinite(g.r[0] + g.r[1])) g.r.forEach(t => { const p = G.at1(g, t); pt(p.x, p.y); }); else if (g.t === 'T') g.s.forEach(grow); };
   const span = () => { const a = [0, 1].map(i => [Math.min(...box.map(p => p[i])), Math.max(...box.map(p => p[i]))]); return [(a[0][0] + a[0][1]) / 2, (a[1][0] + a[1][1]) / 2, Math.max(a[0][1] - a[0][0], a[1][1] - a[1][0], .5)]; };
@@ -368,7 +368,7 @@ const thumb = (objs, slots) => {
   slots.forEach(g => { if (g.t === 'C' && !g.arc && g.r > b0[2] * 1.6) return; grow(g); });
   [x, y, d] = span(); if (d > b0[2] * 3.2 || d < 1) { d = b0[2] * 1.6; x = b0[0]; y = b0[1]; }
   const k = 48 / d, fx = q => 32 + (q - x) * k, fy = q => 32 - (q - y) * k;
-  return `<svg viewBox="0 0 64 64" aria-hidden="true">${objs.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.5"', 2.6)).join('')}<g style="color:var(--new)">${slots.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.8"', 3)).join('')}</g></svg>`;
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${base.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1" opacity=".5"')).join('')}${objs.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.5"', 2.6)).join('')}<g style="color:var(--new)">${slots.map(g => shape(g, fx, fy, k, 64, 64, 'fill="none" stroke="currentColor" stroke-width="1.8"', 3)).join('')}</g></svg>`;
 };
 
 /* ───── 오른쪽 목록 ───── */
@@ -399,7 +399,7 @@ const panel = () => {
     return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : op.quiet && !on ? '<i>가리키거나 누르면 작도판에 보여요.</i>' : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
   };
   const next = G.routes(objs);
-  $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '') + (next ? `<h2>후속 작도 <small>${next.list.length}가지</small></h2><p class="lead">${esc(next.lead)}</p><dl class="next">${next.list.map(([n, t]) => `<div><dt>${esc(n)}</dt><dd>${esc(t)}</dd></div>`).join('')}</dl>` : '');
+  $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '') + (next ? `<h2>후속 작도 <small>${next.list.length}가지</small></h2><p class="lead">${esc(next.lead)}</p><ul class="next">${next.list.map(([n, t, id]) => { const k = G.sketch(id, objs); return `<li>${thumb(objs, k.gs, k.base)}<span><b>${esc(n)}</b>${esc(t)}</span></li>`; }).join('')}</ul>` : '');
 };
 /* ───── 모양: 고른 것이 있으면 그것만, 없으면 앞으로 그릴 것 ───── */
 const PP = { dot: '채운 원', ring: '빈 원', cross: '십자', x: 'X자' }, LD = { solid: '실선', dash: '파선', dot: '점선', dashdot: '일점쇄선' }, COLOR = /^#[0-9a-f]{6}$/i, RECENT = 'logic-geo-1-recent';
@@ -541,7 +541,7 @@ const how = o => {
   if (o.op === 'xf') { const [a, ...r] = o.par.map(n), v = o.v, m = v.m > 1 ? `, ${v.m}번째` : ''; return (v.k === 't' ? `${a} → 이동 (${r.length ? `${r[0]}→${r[1]}` : `${v.x}, ${v.y}`}${m})` : v.k === 'r' ? `${a} → 회전 (중심 ${r[0]}, ${r.length > 1 ? `${r[1]}→${r[2]}` : v.a + '°'}${m})` : `${a} → ${v.k === 'm' ? '선대칭 (축' : '점대칭 (중심'} ${r[0]})`) + cut; }
   const v = Object.entries(o.v || {}).map(([k, x]) => { const f = G.byId[o.op].input.find(f => f.key === k); return f ? `${f.label.replace('(°)', '')} ${x.ref ? n(x.ref) + '의 길이' : x + (/°/.test(f.label) ? '°' : '')}` : ''; }).filter(Boolean);
   const op = G.byId[o.op];
-  return `${o.par.map(n).join(', ')} → ${op.arcs && o.full ? '세 점을 지나는 원' : op.name + (op.arcs ? ` (가운데 ${n(o.par[o.slot])})` : '')}${v.length ? ` (${v.join(', ')})` : ''}${cut}`;
+  return `${o.par.map(n).join(', ')} → ${op.arcs && o.full ? '세 점을 지나는 원' : (o.op === '선선선-4' && (raw.get(o.id) || {}).lab || op.name) + (op.arcs ? ` (가운데 ${n(o.par[o.slot])})` : '')}${v.length ? ` (${v.join(', ')})` : ''}${cut}`;
 };
 const hist = () => {
   const list = doc.filter(o => !cloak.has(o.id)); $('hist').innerHTML = list.length ? `<h2>작도 순서 <small>${list.length}개</small></h2><ol class="steps">${list.map(o => `<li><button data-step="${o.id}" class="${(T ? [...T.tg, ...T.rf] : sel).includes(o.id) ? 'on ' : ''}${o.hid || !geo.has(o.id) ? 'hid' : ''}"><b>${esc(geo.has(o.id) && geo.get(o.id).t === 'C' ? G.nm(geo.get(o.id)) : o.name)}</b><span>${esc(how(o))}${!geo.has(o.id) ? ' · 지금 위치에서는 만들 수 없음' : o.hid ? ' · 숨김' : ''}</span></button></li>`).join('')}</ol>` : '';
@@ -1222,7 +1222,7 @@ $('undo').onclick = () => go(undo, redo); $('redo').onclick = () => go(redo, und
 $('hide').onclick = () => { snap(); doc.forEach(o => { if (sel.includes(o.id)) o.hid = true; }); sel = []; open = null; typed = null; all(); };
 $('showAll').onclick = () => { snap(); doc.forEach(o => delete o.hid); all(); };
 for (const k of ['axis', 'grid', 'snap', 'gsnap', 'nopt']) $(k).onclick = () => { opts[k] = !opts[k]; bar(); draw(); save(); };
-$('clear').onclick = () => { const was = pack(true); snap(true); doc = []; anns = []; leave('sel'); fit(); try { localStorage.setItem(LAST, was); } catch {} say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
+$('clear').onclick = () => { const was = pack(true); snap(true); doc = []; anns = []; opts.axis = opts.grid = true; leave('sel'); fit(); try { localStorage.setItem(LAST, was); } catch {} say('모두 지웠어요. ‘취소’로 되돌릴 수 있어요.'); };
 $('zin').onclick = () => zoom(1.3); $('zout').onclick = () => zoom(1 / 1.3); $('fit').onclick = fit;
 const aside = document.querySelector('aside');
 aside.addEventListener('click', e => {
