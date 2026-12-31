@@ -53,3 +53,7 @@ npm i --no-save playwright
 npx playwright install chromium
 node ui-test.js
 ```
+
+## 만든 방법과 라이선스
+
+Anthropic의 Claude를 이용해 만들었습니다. [MIT 라이선스](LICENSE)로 공개합니다.

@@ -272,7 +272,7 @@ const parts = {
   },
   async 설명서(b) {
     const p = await page(b, [...AB, ln(5, 'a', 1, 2)]), [g] = await Promise.all([p.context().waitForEvent('page'), p.click('#guide')]); await g.waitForLoadState(); ok((await g.title()) === '논리 작도기 설명서', '설명서 단추로 새 창에서 열림'); ok(await p.steps() === 3, '작도는 그대로');
-    ok(await g.evaluate(() => [...document.querySelectorAll('nav a')].every(a => document.querySelector(a.getAttribute('href')))), '차례가 모두 이어짐');
+    ok(await g.evaluate(() => [...document.querySelectorAll('nav a')].every(a => document.querySelector(a.getAttribute('href')))), '차례가 모두 이어짐'); { const f = g.locator('footer'), h = await f.locator('a').evaluateAll(l => l.map(a => a.href + a.target)); ok(h[0] === 'https://github.com/Heegon/logic-geometry-drafter_blank' && h[1].endsWith('/LICENSE_blank') && (await f.innerText()).includes('Claude를 이용해'), '소스코드, 라이선스, 만든 방법'); }
     /* 설명서에 적은 입력은 모두 실제로 되어야 한다 */
     const ex = await g.locator('kbd[data-sel]').evaluateAll(l => l.map(k => [k.dataset.sel, k.textContent])); for (const [s, t] of ex) { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); if (s) await p.step(s); await p.keyboard.type(t); ok((await p.innerText('#mean')).includes('Enter 만들기'), `설명서의 ‘${t}’: ` + (await p.innerText('#mean')).split('\n')[0]); }
     for (const width of [360, 720, 1280]) { await g.setViewportSize({ width, height: 800 }); ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `설명서 가로 넘침 없음 (${width})`); }
