@@ -404,7 +404,7 @@ const panel = () => {
     return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : op.quiet && !on ? '<i>가리키거나 누르면 작도판에 보여요.</i>' : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
   };
   const next = G.routes(objs);
-  $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '') + (next ? `<h2>후속 작도 <small>${next.list.length}가지</small></h2><p class="lead">${esc(next.lead)}</p><ul class="next">${next.list.map(([n, t, id]) => { const k = G.sketch(id, objs); return `<li>${thumb(objs, k.gs, k.base)}<span><b>${esc(n)}</b>${esc(t)}</span></li>`; }).join('')}</ul>` : '');
+  $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '') + (next ? `<h2>후속 작도 <small>${next.list.length}가지</small></h2><p class="lead">${esc(next.lead)}</p><ul class="next">${next.list.map(([n, t, id, on]) => { const k = G.sketch(id, objs, on); return `<li>${thumb(objs, k.gs, k.base)}<span><b>${esc(n)}</b>${esc(t)}</span></li>`; }).join('')}</ul>` : '');
 };
 /* ───── 모양: 고른 것이 있으면 그것만, 없으면 앞으로 그릴 것 ───── */
 const PP = { dot: '채운 원', ring: '빈 원', cross: '십자', x: 'X자' }, LD = { solid: '실선', dash: '파선', dot: '점선', dashdot: '일점쇄선' }, COLOR = /^#[0-9a-f]{6}$/i, RECENT = 'logic-geo-1-recent';
@@ -529,8 +529,6 @@ const typeKey = e => {
 const more = (op, r, gs) => {
   const v = vals[op.id]; let h = `<p>${esc(op.fact)}</p>`;
   if (op.input.length) h += `<div class="fields">${op.input.map(f => { const x = v[f.key], ref = x && x.ref; return `<label for="f-${f.key}">${esc(f.label)}<input id="f-${f.key}" data-f="${f.key}" inputmode="${f.any ? 'text' : 'decimal'}" value="${ref ? esc(f1(G.len(G.segOf(geo.get(x.ref))))) : esc(x ?? '')}"></label>${f.len ? `<button class="alt" data-len="${f.key}" aria-pressed="${!!pickLen}">${ref ? esc(G.nm(geo.get(x.ref))) + '의 길이' : '선분 길이 쓰기'}</button>` : ''}`; }).join('')}</div>${pickLen ? '<p>작도판에서 길이로 쓸 선분을 눌러 주세요.</p>' : ''}`;
-  const ways = op.input.length ? null : G.ways(op.id, selObjs());
-  if (ways) h += `<h3>${ways.title}</h3><ul class="ways">${ways.list.map(([t, x]) => `<li><b>${esc(t)}</b> ${esc(x)}</li>`).join('')}</ul>${ways.title.startsWith('대칭') ? '<p>대칭은 ‘편집’에 있어요.</p>' : ''}`;
   return `<div class="more">${h}<div id="outs">${outs(r, gs, op)}</div></div>`;
 };
 const outs = (r, gs, op = {}) => {

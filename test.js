@@ -1,4 +1,4 @@
-/* 실행: node test.js — 만들기 81항목과 예전 그림용 31항목, 보이는 구간, 편집, 해석 계산을 검증한다. */
+/* 실행: node test.js — 만들기 79항목과 예전 그림용 33항목, 보이는 구간, 편집, 해석 계산을 검증한다. */
 const G = require('./geo.js'), { P, S, C } = G, { hypot, abs, cos, sin, PI } = Math;
 let seed = 7; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd();
 let bad = 0, checks = 0; const ok = (c, m) => { checks++; if (!c) { bad++; if (bad < 40) console.log('✗', m); } };
@@ -48,7 +48,7 @@ Object.assign(V, {
   '점점점-14': all, '점점점-15': (g, o) => all(g, o) && g.arc && o.every(p => G.within(g, p)) && o.filter(p => G.ends && [0, 1].some(k => d(p, G.at1(g, g.arc[0] + k * g.arc[1])) < E)).length === 2, '1-14': (g, [p], v) => eq(g.x - p.x, v.x) && eq(g.y - p.y, v.y),
   '1-13': (g, [s]) => { const [a, b] = G.ends(s), [u, w] = g.s; return g.s.length === 2 && g.s.every(x => per(x, s) && eq(G.len(x), G.len(s))) && d(G.ends(u)[0], a) < E && d(G.ends(w)[0], b) < E && par(S(G.ends(u)[1], G.ends(w)[1]), s) && eq(d(G.ends(u)[1], G.ends(w)[1]), G.len(s)); },
 });
-ok(G.ops.length === 112, '규칙 112'); ok(G.ops.filter(o => !o.old).length === 81, '만들기 81항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
+ok(G.ops.length === 112, '규칙 112'); ok(G.ops.filter(o => !o.old).length === 79, '만들기 79항목'); ok(G.ops.every(o => o.old || o.fact), '되는 이유'); ok(G.ops.every(o => V[o.id]), '모든 항목에 판정식');
 const vals = o => Object.fromEntries(o.input.map(f => [f.key, f.key === 'n' && f.int ? 2 + Math.floor(rnd() * 5) : f.key === 'a' ? u(5, 85) : u(.4, 4)]));
 const counts = {}, made = {};
 for (const o of G.ops) {
@@ -178,8 +178,8 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   }
   const R = os => { const r = G.routes(G.canon(name(os))); return r ? r.list.map(x => x[0]).join('|') : ''; }, T3 = [p(0, 0), p(4, 0), p(0, 3)], tr = [s(0, 0, 4, 0), s(4, 0, 0, 3), s(0, 3, 0, 0)];
   ok(G.routes(name(T3)).list.length === 10 && R(T3).includes('평행사변형') && !R([p(0, 0), p(1, 0), p(2, 0)]), '세 점의 후속 작도'); ok(!R(tr).includes('삼각형') && R(tr).includes('중심이 한 선 위'), '이미 닿은 세 선은 삼각형 뺌'); ok(R([s(1, 0, 2, 0), s(3, 1, 1, 2), s(0, 1, 0, 2)]).includes('삼각형'), '떨어진 세 선은 삼각형 길');
-  ok(!R([H, W, l(0, 0, 1, 1)]).includes('삼각형') && G.routes(name([H, l(0, 2, 1, 0), W])).list[0][1].includes('한가운데 평행선'), '한 점에서 만나거나 평행하면 삼각형 없음'); ok(R([p(0, 1), p(3, 2), H]) && !R([p(0, 1), p(0, 3), H]) && R([p(3, 1), p(-1, 4), c(0, 0, 9)]) && R([H, W, c(0, 0, 2)]) && !R([p(0, 1), H, W]) && G.routes(name([H, W])) === null, '되는 배치에서만');
-  ok(G.opsFor(name(T3)).map(o => o.id).join() === '점점점-1,점점점-15,점점점-2', '세 점은 셋만'); ok(G.opsFor(name(tr)).map(o => o.id).join() === '선선선-1,선선선-4', '세 선은 접하는 원과 중심'); ok(G.ops.filter(o => o.quiet).length === 4, '목록에만 두는 것 4');
+  ok(!R([H, W, l(0, 0, 1, 1)]).includes('삼각형') && G.routes(name([H, l(0, 2, 1, 0), W])).list[0][1].includes('한가운데 평행선'), '한 점에서 만나거나 평행하면 삼각형 없음'); ok(R([p(0, 1), p(3, 2), H]) && !R([p(0, 1), p(0, 3), H]) && R([p(3, 1), p(-1, 4), c(0, 0, 9)]) && R([H, W, c(0, 0, 2)]) && G.routes(name([p(0, 2), H, W])).list[0][1].includes("지름") && !R([p(0, 0), H, W]) && G.routes(name([H, W])) === null, '되는 배치에서만');
+  ok(G.opsFor(name(T3)).map(o => o.id).join() === '점점점-1,점점점-15,점점점-2', '세 점은 셋만'); ok(G.opsFor(name(tr)).map(o => o.id).join() === '선선선-1,선선선-4', '세 선은 접하는 원과 중심'); ok(G.ops.filter(o => o.quiet).length === 2, '목록에만 두는 것 2');
 }
 /* 내심과 방심: 접하는 원의 중심과 같고, 삼각형이 뒤집혀도 이름이 바뀌지 않는다 */
 {
@@ -215,10 +215,10 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   for (let t = 0; t < 300; t++) {
     const a = N(ln(G.P(u(-4, 4), u(-4, 4)), t * .1), 2, 'a'), b = N(ln(G.P(u(-4, 4), u(-4, 4)), t * .1 + .5 + (t % 5) * .4), 3, 'b'), c = N(G.C(G.P(u(-4, 4), u(-4, 4)), u(.5, 2)), 3, '원1'), P = N(t % 3 ? G.P(u(-4, 4), u(-4, 4)) : G.at1(a, u(-4, 4)), 1, 'A'), on0 = !(t % 3), m = (g, id) => N(G.xform(g, [a], { k: 'm' }), id, 'z');
     for (const [id, q, way] of [['점선선-2', b, on0 ? ['점선선-1', [P, b, m(b, 4)]] : ['점점선-1', [P, m(P, 4), b]]], ['점선원-2', c, on0 ? ['점선원-1', [P, N(ln(P, t * .1 + PI / 2), 4, 'z'), c]] : ['점점원-1', [P, m(P, 4), c]]]]) {
-      const A = on(ev(id, [P, a, q]), a, q), w = G.ways(id, [P, a, q]); ok(same(A, ev(...way)), `${id} 길을 따라 하면 같은 원 ${t}`); ok(!A.length || (w && w.list.some(x => x[0].includes('직선 a'))), '그 길을 알려 줌');
+      const A = on(ev(id, [P, a, q]), a, q), w = G.ways(id, [P, a, q]); ok(same(A, ev(...way)), `${id} 길을 따라 하면 같은 원 ${t}`); ok(!A.length === !w.some(x => x[3] === a), '그 길을 알려 줌'); const r = G.routes([P, a, q]); ok(w.length ? r.list.length === w.length : r === null, '후속 작도에 나옴'); for (const x of w) ok(G.sketch(x[2], [P, a, q], x[3]).gs.length === 2, '그림에 원과 중심');
     }
   }
-  const a = N(G.L(0, 0, 1, 0), 2, 'a'), v = N(G.L(3, 0, 0, 1), 3, 'b'), r = G.ways('점선선-2', [N(G.P(-1, 0), 1, 'A'), a, v]); ok(r.list.length === 1 && r.list[0][1].includes('지름') && !r.title.includes('대칭'), '수직이면 지름'); ok(G.ways('점선선-1', [N(G.P(-1, 1), 1, 'A'), a, v]) === null, '다른 항목에는 없음');
+  const a = N(G.L(0, 0, 1, 0), 2, 'a'), v = N(G.L(3, 0, 0, 1), 3, 'b'), r = G.ways('점선선-2', [N(G.P(-1, 0), 1, 'A'), a, v]); ok(r.length === 1 && r[0][1].includes('지름') && !r[0][1].includes('대칭'), '수직이면 지름');
 }
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;
