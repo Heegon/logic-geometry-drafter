@@ -803,39 +803,64 @@ const Geo = (() => {
               : `${stay}편집의 대칭으로 ${jo(B, '을/를')} ${A}에 대칭한 선을 만들고, ${jo(P, '과/와')} ${jo(B, '과/와')} 그 선을 고르세요. 두 선이 ${A}에 대해 대칭이라, ${A} 위의 점은 어디서나 두 선까지의 거리가 같아요.`, id, a];
     });
   };
-  /* 접하는 원을 한 단계씩 작도하는 길(보조 설명). 지금 배치에 맞는 길 하나만.
-     결과: {steps:[글], why, far, fig:{given 고른 것, help 도움 선, small 작은 원, res 결과 하나, pts:[[이름, 점]]}} */
+  /* 접하는 원을 한 단계씩 작도하는 길(보조 설명). 지금 배치에 맞는 길 하나만, 단계마다 그림 하나.
+     결과: {given 고른 것, why, far 그림 밖에 있는 점, frames:[{title, text, old 앞에서 그은 것, now 이번에 그리는 것, res 나오는 원, pts:[[이름, 점, 종류]], tag 선의 이름, own 그림의 크기를 따로 잡음, clip 나오는 원은 일부만 보임}]}
+     점의 종류: g 고른 것, h 도움 점, c 중심 */
   const HOWTO = ['점선선-1', '점점선-1'];
   const howto = (id, objs, names = []) => {
     if (!HOWTO.includes(id)) return null;
     const os = canon(objs), r = evaluate(byId[id], os, {}), cs = r.slots.filter(Boolean).sort((a, b) => a.r - b.r); if (r.bad || !cs.length) return null;
     /* 도움 점의 이름은 이미 있는 이름과 겹치지 않게 */
-    const used = new Set([...names, ...os.map(o => o.name)]), call = w => { const n = [w, ...'KRSTUVWXYZ'].find(x => !used.has(x)) || w + '′'; used.add(n); return n; };
-    const c = cs[0], C0 = P(c.x, c.y), two = cs.length > 1, thru = (a, b) => L(a.x, a.y, b.x - a.x, b.y - a.y), up = (p, l) => { l = li(l); return L(p.x, p.y, -l.dy, l.dx); }, along = (p, l) => { l = li(l); return L(p.x, p.y, l.dx, l.dy); };
-    const out = (steps, why, help, pts, more = {}) => ({ steps, why, far: null, ...more, fig: { given: os, help, small: null, res: c, pts: [...os.filter(o => o.t === 'P').map(o => [o.name, o]), ...pts], ...more.fig } });
-    const pair = id === '점선선-1', p = os[0], N = nm(p), q = pair ? null : os[1], ls = os.filter(isLine), on = pair ? ls.find(l => onL(l, p)) : null;
-    const last = (m, by) => two ? `${by} 만나는 두 점이 중심이에요.` : `${by} 만나는 점 ${m}${hasBat(m) ? '이' : '가'} 중심이에요.`;
+    const used = new Set([...names, ...os.map(o => o.name)]), call = w => { const n = [w, ...'KRSTUVWXYZ'].find(x => !used.has(x)) || w + '″'; used.add(n); return n; };
+    const ctr = c => P(c.x, c.y), C0 = ctr(cs[0]), C1 = cs[1] && ctr(cs[1]), seg = (a, b) => S(a, b), thru = (a, b) => L(a.x, a.y, b.x - a.x, b.y - a.y), turn = (p, l) => { l = li(l); return L(p.x, p.y, -l.dy, l.dx); }, along = (p, l) => { l = li(l); return L(p.x, p.y, l.dx, l.dy); };
+    const pair = id === '점선선-1', p = os[0], A = p.name, q = pair ? null : os[1], ls = os.filter(isLine), gs = os.filter(o => o.t === 'P').map(o => [o.name, o, 'g']);
+    const done = (why, frames, far = null) => ({ given: os, why, far, frames: frames.map(f => ({ old: [], now: [], res: [], tag: null, own: false, ...f, pts: [...gs, ...f.pts] })) });
+    const big = cs[1] && cs[1].r > 4 * cs[0].r, second = (n, pts) => big ? pts : [...pts, [n, C1, 'c']], gone = n => big ? ` ${n}은 멀리 있어 그림에는 없어요.` : '';
     /* 닮음: 중심이 놓이는 선 m 위에 작은 원을 그리고, O에서 확대해 P를 지나게 한다 */
-    const grow = (O, m, name, first, touch, both, why) => {
-      const d = dist(O, C0), far = d > 7 * c.r, f = far ? 1 - 2.4 * c.r / d : .5, at = z => P(O.x + (z.x - O.x) * f, O.y + (z.y - O.y) * f), M = at(C0), Q = at(p), [o, mm, qq, cc] = ['O', 'M', 'Q', 'C'].map(call), small = C(M, c.r * f);
-      const open2 = `${name} 위에 점 ${mm}${hasBat(mm) ? '을' : '를'} 찍고, ${mm}${hasBat(mm) ? '과' : '와'} ${jo(nm(touch), '을/를')} 골라 선에 접하는 작은 원을 그리세요.`, x = { far: far ? o : null, fig: { small } }, O0 = far ? [] : [[o, O]];
-      if (pair && onL(m, p)) {
-        const T0 = foot(M, touch), T = foot(C0, touch), [n, t] = ['N', 'T'].map(call);
-        return out([first(o), `${open2} 작은 원이 ${jo(nm(touch), '과/와')} 닿은 점이 ${n}, ${jo(name, '과/와')} 만나는 점이 ${qq}예요.`, `${N}에서 직선 ${qq}${n}에 평행한 선을 그어 ${jo(nm(touch), '과/와')} 만나는 점 ${jo(t, '을/를')} 찾으세요.`, `${t}에서 ${nm(touch)}에 그은 수선이 ${jo(name, '과/와')} 만나는 점 ${jo(cc, '이/가')} 중심이에요. ${jo(qq, '이/가')} 둘이라 원도 둘이에요.`], why(o, qq), [m, thru(Q, T0), thru(p, T), thru(T, C0)], [...O0, [mm, M], [qq, Q], [n, T0], [t, T], [cc, C0]], x);
+    const grow = (O, m, name, where, touch, one, why) => {
+      const d = dist(O, C0), far = d > 7 * cs[0].r, f = far ? 1 - 2.4 * cs[0].r / d : .55, at = (z, k = f) => P(O.x + (z.x - O.x) * k, O.y + (z.y - O.y) * k), M = at(C0), small = C(M, cs[0].r * f), Q = at(p), Q1 = C1 && at(p, small.r / cs[1].r), F = foot(M, touch);
+      const [o, mm, qq, cc] = ['O', 'M', 'Q', 'C'].map(call), q1 = qq + '′', c1 = cc + '′', T = nm(touch), flat = pair && onL(m, p), n = flat && call('N'), t = flat && call('T'), t1 = t + '′';
+      const pO = far ? [] : [[o, O, 'h']], pM = [mm, M, 'h'], pQ = [qq, Q, 'h'], ray = flat ? m : far ? thru(O, p) : seg(O, at(p, 1.3)), base = one ? '' : ` ${c1}이 중심인 원이 하나 더 나와요.`;
+      const first = { title: '작은 원 그리기', text: `${where(o)} ${name} 위에 아무 점 ${jo(mm, '을/를')} 잡고, ${T}에 수선을 내려 그 길이로 원을 그리세요. ${pair ? '두 선에 접해요' : `${T}에 접해요`}.${flat ? ` 수선이 닿은 점이 ${n}이에요.` : ''}`, old: [m], now: [seg(M, F), small], pts: [...pO, pM, ...(flat ? [[n, F, 'h']] : [])], tag: [name, m] };
+      const find = { title: `${qq} 찾기`, old: flat ? [] : [m], now: [ray], pts: [...pO, pM, pQ, ...(Q1 ? [[q1, Q1, 'h']] : []), ...(flat ? [[n, F, 'h']] : [])], text: one ? `직선 ${o}${jo(A, '이/가')} 작은 원과 만나는 점 가운데 ${jo(o, '이/가')} 아닌 것이 ${qq}예요.` : `${flat ? '이등분선이' : `직선 ${o}${jo(A, '이/가')}`} 작은 원과 만나는 ${Q1 ? `두 점이 ${jo(qq, '과/와')} ${q1}이에요` : `점이 ${qq}예요`}.` };
+      find.old.push(small);
+      const toobig = !one && !C1 ? ' 원이 하나 더 있지만, 너무 커서 작도판에는 나오지 않아요.' : '';
+      if (flat) {
+        const T0 = foot(C0, touch), T1 = C1 && foot(C1, touch), pN = [n, F, 'h'], vast = C1 && cs[1].r > 8 * cs[0].r; /* 직각이면 5.8배라, 8배까지는 이름을 줄이고 전체를 보인다 */
+        return done(why(o, qq), [first, find,
+          { title: '접점 찾기', text: `${A}에서 직선 ${qq}${n}에 평행한 선을 그어 ${jo(T, '과/와')} 만나는 점이 ${t}예요.`, old: [m, small], now: [seg(Q, F), seg(p, T0)], pts: [...pO, pM, pQ, pN, [t, T0, 'h']] },
+          { title: '중심 찾기', text: `${t}에서 ${T}에 수선을 그으세요. 이등분선과 만나는 점 ${jo(cc, '이/가')} 중심이고, ${jo(cc + A, '이/가')} 반지름이에요.${toobig}`, old: [m, seg(p, T0)], now: [seg(T0, C0)], res: [cs[0]], pts: [...pO, [t, T0, 'h'], [cc, C0, 'c']] },
+          ...(C1 ? [{ title: `${q1}으로 하면 다른 원`, text: `같은 방법으로 ${q1}${n}에 평행한 선을 긋고, ${T}에 닿은 점에서 수선을 세우면 두 번째 원이 나와요.${vast ? gone(c1) : ''}`, old: [m, small], now: [seg(Q1, F), vast ? thru(p, T1) : seg(p, T1), vast ? thru(T1, C1) : seg(T1, C1)], res: [cs[1]], own: true, clip: vast, pts: vast ? [...pO, pM, pN, [q1, Q1, 'h']] : [pN, [q1, Q1, 'h'], [t1, T1, 'h'], [c1, C1, 'c']] }] : [])], far ? o : null);
       }
-      return out([first(o), open2 + (pair ? ' 두 선에 모두 접해요.' : ''), `직선 ${o}${p.name}${hasBat(p.name) ? '이' : '가'} 작은 원과 만나는 점이 ${qq}예요.${both === 'one' ? ` 닿은 점인 ${o} 말고 다른 점이에요.` : ''}`, `${N}에서 직선 ${mm}${qq}에 평행한 선을 그으세요. ${jo(name, '과/와')} 만나는 점 ${jo(cc, '이/가')} 중심이에요.${both === 'one' ? '' : ` ${jo(qq, '이/가')} 둘이라 원도 둘이에요.`}${both === 'big' ? ' 하나는 너무 커서 작도판에 나오지 않아요.' : ''}`], why(o, qq), [m, thru(O, p), thru(M, Q), thru(p, C0)], [...O0, [mm, M], [qq, Q], [cc, C0]], x);
+      return done(why(o, qq), [first, find,
+        { title: '평행선으로 중심 찾기', text: `${A}에서 ${mm}${qq}에 평행한 선을 그으세요. ${jo(name, '과/와')} 만나는 점 ${jo(cc, '이/가')} 중심이고, ${jo(cc + A, '이/가')} 반지름이에요.${toobig}`, old: [m, ray, small], now: [seg(M, Q), seg(p, C0)], res: [cs[0]], pts: [...pO, pM, pQ, [cc, C0, 'c']] },
+        ...(C1 ? [{ title: `${q1}으로 하면 큰 원`, text: `같은 방법으로 두 번째 원이 나와요.${gone(c1)}`, old: [m, ray, small], now: [seg(M, Q1), big ? thru(p, C1) : seg(p, C1)], res: [cs[1]], own: true, clip: big, pts: second(c1, [...pO, pM, [q1, Q1, 'h']]) }] : [])], far ? o : null);
+    };
+    /* 중심이 놓이는 선이 고른 선과 평행해서 반지름이 먼저 정해지는 배치 */
+    const level = (m, name, draw, gap, why) => {
+      const cc = call('C'), c1 = cc + '′', ps = [[cc, C0, 'c'], ...(C1 ? [[c1, C1, 'c']] : [])], ring = C(p, cs[0].r);
+      return done(why, [{ title: `${name} 긋기`, text: draw, now: [m], pts: [], tag: [name, m] },
+        { title: '중심 찾기', text: `${jo(A, '을/를')} 중심으로, ${jo(gap, '을/를')} 반지름으로 하는 원을 그리세요. ${jo(name, '과/와')} 만나는 ${C1 ? `두 점 ${jo(cc, '과/와')} ${c1}이` : `점 ${jo(cc, '이/가')}`} 중심이에요.`, old: [m], now: [ring], pts: ps },
+        { title: '원 그리기', text: `${C1 ? `${jo(cc, '과/와')} ${c1}에서` : `${cc}에서`} ${A}까지를 반지름으로 하는 원을 그리세요.`, old: [m], now: cs.map(c => seg(ctr(c), p)), res: cs, pts: ps }]);
+    };
+    /* 고른 점이 접점이라 중심이 그 점에서 세운 수선 위에 있는 배치 */
+    const stand = (t, l, ms, name, why) => {
+      const cc = call('C'), c1 = cc + '′', v = turn(t, l);
+      return done(why, [{ title: '수선 긋기', text: `${t.name}에서 ${nm(l)}에 수선을 그으세요.`, now: [v], pts: [], tag: ['수선', v] },
+        { title: '중심 찾기', text: `${name[0]} 그으세요. 수선과 만나는 점 ${jo(cc, '이/가')} 중심이고, ${jo(cc + t.name, '이/가')} 반지름이에요.`, old: [v], now: [ms[0]], res: [cs[0]], pts: [[cc, C0, 'c']], tag: [name[1], ms[0]] },
+        ...(C1 ? [{ title: '다른 이등분선으로 하면 다른 원', text: `두 선이 이루는 다른 각의 이등분선을 그으면 두 번째 원이 나와요. 중심은 ${c1}이에요.`, old: [v], now: [ms[1]], res: [cs[1]], own: true, pts: [[c1, C1, 'c']], tag: [name[1], ms[1]] }] : [])]);
     };
     if (pair) {
-      const [a, b] = ls;
-      if (para(a, b)) { const m = along(C0, a), cc = call('C'); return out([`${jo(nm(a), '과/와')} ${nm(b)}의 한가운데에 평행선을 그으세요.`, `${jo(N, '을/를')} 중심으로, 두 선 사이 거리의 절반을 반지름으로 하는 원을 그리세요.`, last(cc, '그 원과 한가운데 평행선이')], '두 평행선에 접하는 원은 반지름이 모두 두 선 사이 거리의 절반이에요.', [m, C(p, c.r)], [[cc, C0]]); }
+      const [a, b] = ls, on = ls.find(l => onL(l, p));
+      if (para(a, b)) return level(along(C0, a), '한가운데 평행선', `${jo(nm(a), '과/와')} ${nm(b)}의 한가운데에 평행선을 그으세요.`, '두 선 사이 거리의 절반', '두 평행선에 접하는 원은 반지름이 모두 두 선 사이 거리의 절반이에요.');
       const [O] = LL(a, b), m = thru(O, C0);
-      if (on) { const cc = call('C'); return out([`${N}에서 ${nm(on)}에 수선을 그으세요.`, `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 이루는 각의 이등분선 두 개를 그으세요.`, last(cc, '수선과 이등분선이')], `${jo(N, '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 선에서 거리가 같으니 이등분선 위에도 있어요.`, [up(p, on), m, up(O, m)], [[cc, C0]]); }
-      return grow(O, m, '이등분선', o => `두 선의 교점을 ${o}${hasBat(o) ? '이라고' : '라고'} 하고, ${jo(N, '이/가')} 있는 쪽 각의 이등분선을 그으세요.`, a, two ? '' : 'big', (o, k) => `작은 원을 ${o}에서 확대하면 늘 두 선에 접해요. ${jo(k, '이/가')} ${p.name}에 올 때까지 확대한 것이 찾는 원이에요.`);
+      if (on) return stand(p, on, [m, turn(O, m)], [`${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 이루는 각의 이등분선을`, '이등분선'], `${jo(A, '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 선에서 거리가 같으니 이등분선 위에도 있어요.`);
+      return grow(O, m, '이등분선', o => `두 선의 교점이 ${o}예요. ${jo(A, '이/가')} 있는 쪽 각의 이등분선을 그으세요.`, a, false, (o, k) => `작은 원을 ${o}에서 확대하면 늘 두 선에 접해요. ${jo(k, '이/가')} ${A}에 올 때까지 확대한 것이 찾는 원이에요.`);
     }
-    const [l] = ls, m = up(mid(p, q), thru(p, q)), t = [p, q].find(x => onL(l, x)), AB = `${jo(N, '과/와')} ${nm(q)}`;
-    if (t) { const cc = call('C'); return out([`${nm(t)}에서 ${nm(l)}에 수선을 그으세요.`, `${AB}의 수직이등분선을 그으세요.`, last(cc, '두 선이')], `${jo(nm(t), '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 점에서 거리가 같으니 수직이등분선 위에도 있어요.`, [up(t, l), m], [[cc, C0]]); }
-    if (para(m, l)) { const cc = call('C'); return out([`${AB}의 수직이등분선을 그으세요. ${jo(nm(l), '과/와')} 평행해요.`, `${jo(N, '을/를')} 중심으로, 두 평행선 사이의 거리를 반지름으로 하는 원을 그리세요.`, last(cc, '그 원과 수직이등분선이')], `중심이 수직이등분선 위에 있으면 ${nm(l)}까지의 거리가 늘 같아서 반지름이 정해져요.`, [m, C(p, c.r)], [[cc, C0]]); }
-    return grow(LL(m, l)[0], m, '수직이등분선', o => `${AB}의 수직이등분선을 긋고, ${jo(nm(l), '과/와')} 만나는 점을 ${o}${hasBat(o) ? '이라고' : '라고'} 하세요.`, l, perp(m, l) ? 'one' : two ? '' : 'big', (o, k) => `작은 원을 ${o}에서 확대하면 늘 ${nm(l)}에 접해요. ${jo(k, '이/가')} ${p.name}에 올 때까지 확대한 것이 찾는 원이에요. 중심이 수직이등분선 위라 ${q.name}도 지나요.`);
+    const [l] = ls, m = turn(mid(p, q), thru(p, q)), t = [p, q].find(x => onL(l, x)), AB = `${jo(A, '과/와')} ${q.name}의 수직이등분선을`;
+    if (t) return stand(t, l, [m], [AB, '수직이등분선'], `${jo(t.name, '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 점에서 거리가 같으니 수직이등분선 위에도 있어요.`);
+    if (para(m, l)) return level(m, '수직이등분선', `${AB} 그으세요. ${jo(nm(l), '과/와')} 평행해요.`, '두 평행선 사이의 거리', `중심이 수직이등분선 위에 있으면 ${nm(l)}까지의 거리가 늘 같아서 반지름이 정해져요.`);
+    return grow(LL(m, l)[0], m, '수직이등분선', o => `${AB} 그으세요. ${jo(nm(l), '과/와')} 만나는 점이 ${o}예요.`, l, perp(m, l), (o, k) => `작은 원을 ${o}에서 확대하면 늘 ${nm(l)}에 접해요. ${jo(k, '이/가')} ${A}에 올 때까지 확대한 것이 찾는 원이에요. 중심이 수직이등분선 위라 ${q.name}도 지나요.`);
   };
   const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', seg: segOf(g), x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
   /* 지금 보이는 구간을 raw의 값으로 */
