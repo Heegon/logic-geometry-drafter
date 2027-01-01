@@ -181,6 +181,7 @@ const Geo = (() => {
   const kindOf = o => o.t === 'P' ? '점' : o.t === 'C' ? (o.arc ? '호' : '원') : o.t === 'S' ? (o.full ? '직선' : '선분') : !o.r ? '직선' : isFinite(o.r[0]) && isFinite(o.r[1]) ? '선분' : '반직선';
   /* 양 끝이 보이는 선을 선분으로. 늘려 놓은 것은 원래 구간. 끝이 없으면 null */
   const segOf = o => {
+    if (o.bare) return null;
     const tag = { ...(o.id != null && { id: o.id }), ...(o.name && { name: o.name }) };
     if (o.t === 'S') return { ...S(...ends(o)), ...tag };
     if (o.t !== 'L') return null;
@@ -785,6 +786,20 @@ const Geo = (() => {
   /* 후보로 보일 모양 */
   const look = (op, objs, g) => { const x = dress(op, objs, g); return op.inf || op.whole ? widen(x) : x; };
   /* 늘려 놓은 선분은 직선으로 다룬다 */
+  /* 중심이 한 선 위인 원을 대칭으로 작도하는 길. 지금 고른 것에 맞는 것만, 후보가 있는 선마다 하나씩 */
+  const ways = (id, objs) => {
+    const line = id === '점선선-2', arc = id === '점선원-2'; if (!line && !arc) return null;
+    const [p, ...q] = canon(objs), pairs = line ? [[q[0], q[1]], [q[1], q[0]]] : [[q[0], q[1]]], r = evaluate(byId[id], [p, ...q], {}), out = []; if (r.bad) return null; let mirror = false;
+    const has = (a, b) => r.slots.some(c => c && abs(off(a, c)) < 1e-6 && (b.t === 'C' || abs(abs(off(b, c)) - c.r) < 1e-6 * Math.max(1, c.r)));
+    for (const [a, b] of pairs) {
+      if (!has(a, b)) continue; const P = nm(p), A = nm(a), B = nm(b), t = `중심이 ${A} 위인 원:`, on = onL(a, p);
+      if (!on) { mirror = true; out.push([t, `${jo(P, '을/를')} ${A}에 대칭한 점을 만들고, ${jo(P, '과/와')} 그 점과 ${jo(B, '을/를')} 고르세요. ${jo(A, '은/는')} 두 점의 수직이등분선이라, 두 점을 지나는 원의 중심은 모두 ${A} 위에 있어요.`]); }
+      else if (arc) out.push([t, `${jo(P, '이/가')} ${A} 위에 있어 대칭해도 제자리예요. 대신 ${P}에서 ${A}에 수선을 긋고, ${jo(P, '과/와')} 그 수선과 ${jo(B, '을/를')} 고르세요. 중심이 ${A} 위이고 ${jo(P, '을/를')} 지나는 원은 모두 그 수선에 접해요.`]);
+      else if (perp(a, b)) out.push([t, `${jo(P, '과/와')} 두 선의 교점을 지름의 양 끝으로 하는 원이에요.`]);
+      else { mirror = true; out.push([t, `${jo(P, '이/가')} ${A} 위에 있어 대칭해도 제자리예요. 대신 ${jo(B, '을/를')} ${A}에 대칭한 선을 만들고, ${jo(P, '과/와')} ${jo(B, '과/와')} 그 선을 고르세요.`]); }
+    }
+    return out.length ? { title: mirror ? '대칭으로 작도하기' : '한 단계씩 작도하기', list: out } : null;
+  };
   const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', seg: segOf(g), x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
   /* 지금 보이는 구간을 raw의 값으로 */
   const shown = (raw, g) => {
@@ -854,6 +869,6 @@ const Geo = (() => {
     if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
     return h;
   };
-  return { dress, look, sketch, segOf, NEXT, routes, LL, CC, LC, tangents, para, perp, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  return { dress, look, sketch, ways, segOf, NEXT, routes, LL, CC, LC, tangents, para, perp, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;
