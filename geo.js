@@ -417,15 +417,17 @@ const Geo = (() => {
     ],
     PPL: [['점점선-2', '중심이 선 위이고 두 점을 지나는 원', '두 점의 수직이등분선과 선을 고르면 나오는 교점이 중심이에요. 그 중심과 두 점 가운데 하나를 고르세요.']],
     PPC: [['점점원-2', '중심이 원 위이고 두 점을 지나는 원', '두 점의 수직이등분선과 원의 교점이 중심이에요. 그 중심과 두 점 가운데 하나를 고르세요.']],
+    PLL: [['점선선-2']], PLC: [['점선원-2']], /* 이름과 길은 고른 것의 배치에 따라 ways가 적는다 */
     LLC: [['선선원-2', '중심이 원 위이고 두 선에 접하는 원', '두 선의 각의 이등분선과 원의 교점이 중심이에요. 그 중심과 두 선 가운데 하나를 고르세요.', '평행한 두 선이면 이등분선 대신 한가운데 평행선을 써요.']],
   };
   for (const [id] of [...Object.values(NEXT).flat(), ['점점점-14'], ['점점점-12']]) ops.find(o => o.id === id).old = true;
-  const LEAD = { LLL: '세 선은', PPL: '두 점과 선은', PPC: '두 점과 원은', LLC: '두 선과 원은' };
-  /* 지금 배치에서 정말로 되는 길만. 결과: null 또는 {lead, list:[[이름, 길]]} */
+  const LEAD = { LLL: '세 선은', PLL: '점과 두 선은', PLC: '점과 선과 원은', PPL: '두 점과 선은', PPC: '두 점과 원은', LLC: '두 선과 원은' };
+  /* 지금 배치에서 정말로 되는 길만. 결과: null 또는 {lead, list:[[이름, 길, 항목, 중심이 놓이는 선]]} */
   const routes = objs => {
     if (objs.length !== 3) return null;
     const k = objs.map(o => key[o.t]).join(''), all = NEXT[k]; if (!all) return null;
     if (k === 'PPP') return flat(objs) ? null : { lead: '세 점은 이런 것도 정해요. 삼각형을 먼저 그린 다음 이어서 만들어 보세요.', list: all.map(x => [x[1], x[2], x[0]]) };
+    if (k === 'PLL' || k === 'PLC') { const list = ways(all[0][0], objs); return list.length ? { lead: LEAD[k] + ' 이런 것도 정해요. 이어서 작도하면 나와요.', list } : null; }
     const ls = objs.filter(isLine), par = ls.some((a, i) => ls.slice(i + 1).some(b => para(a, b)));
     /* 세 선이 이미 서로 닿아 있으면 삼각형은 벌써 보인다 */
     const met = k === 'LLL' && !par && [[0, 1], [1, 2], [2, 0]].every(([i, j]) => { const [p] = LL(objs[i], objs[j]); return p && within(objs[i], p) && within(objs[j], p); });
@@ -433,8 +435,8 @@ const Geo = (() => {
     return list.length ? { lead: LEAD[k] + ' 이런 것도 정해요. 이어서 작도하면 나와요.', list } : null;
   };
   /* 후속 작도의 작은 그림에 보일 것. 여럿이 겹쳐 알아보기 어려운 것은 대표 하나로 줄인다. base는 바탕에 깔 삼각형의 변 */
-  const sketch = (id, objs) => {
-    const o = byId[id], r = evaluate(o, objs, {}), all = r.slots.filter(Boolean), small = () => all.reduce((a, b) => b.r < a.r ? b : a);
+  const sketch = (id, objs, on) => {
+    const o = byId[id], r = evaluate(o, objs, {}), all = r.slots.filter(c => c && (!on || onL(on, c))), small = () => all.reduce((a, b) => b.r < a.r ? b : a);
     const base = objs.every(g => g.t === 'P') ? [[0, 1], [1, 2], [2, 0]].map(([i, j]) => S(objs[i], objs[j])) : [];
     if (!all.length) return { base, gs: [] };
     if (id === '점점점-4') { const [c] = centers3(base.map(li)); return { base, gs: all.filter(l => onL(l, c)).map(g => look(o, objs, g)) }; }
@@ -444,7 +446,7 @@ const Geo = (() => {
     return { base, gs: all.map(g => look(o, objs, g)) };
   };
   /* 조건이 길어서 작도판을 덮는 것은 목록에만 두었다가, 가리키거나 누를 때 보인다 */
-  for (const id of ['점선선-2', '점선원-2', '선선원-3', '선원원-2']) ops.find(o => o.id === id).quiet = true;
+  for (const id of ['선선원-3', '선원원-2']) ops.find(o => o.id === id).quiet = true;
   ops.find(o => o.id === '점점점-15').arcs = true;
   /* 처음부터 늘린 모양으로 그리는 것: 수직이등분선은 보조선(우클릭하면 선분), 세 점을 지나는 원은 완전한 원 */
   for (const id of ['1-5', '점점-4']) ops.find(o => o.id === id).inf = true;
@@ -786,19 +788,18 @@ const Geo = (() => {
   /* 후보로 보일 모양 */
   const look = (op, objs, g) => { const x = dress(op, objs, g); return op.inf || op.whole ? widen(x) : x; };
   /* 늘려 놓은 선분은 직선으로 다룬다 */
-  /* 중심이 한 선 위인 원을 대칭으로 작도하는 길. 지금 고른 것에 맞는 것만, 후보가 있는 선마다 하나씩 */
+  /* 중심이 한 선 위인 원을 대칭으로 작도하는 길. 원이 나오는 선마다 하나씩 [이름, 길, 항목, 그 선] */
   const ways = (id, objs) => {
-    const line = id === '점선선-2', arc = id === '점선원-2'; if (!line && !arc) return null;
-    const [p, ...q] = canon(objs), pairs = line ? [[q[0], q[1]], [q[1], q[0]]] : [[q[0], q[1]]], r = evaluate(byId[id], [p, ...q], {}), out = []; if (r.bad) return null; let mirror = false;
-    const has = (a, b) => r.slots.some(c => c && abs(off(a, c)) < 1e-6 && (b.t === 'C' || abs(abs(off(b, c)) - c.r) < 1e-6 * Math.max(1, c.r)));
-    for (const [a, b] of pairs) {
-      if (!has(a, b)) continue; const P = nm(p), A = nm(a), B = nm(b), t = `중심이 ${A} 위인 원:`, on = onL(a, p);
-      if (!on) { mirror = true; out.push([t, `${jo(P, '을/를')} ${A}에 대칭한 점을 만들고, ${jo(P, '과/와')} 그 점과 ${jo(B, '을/를')} 고르세요. ${jo(A, '은/는')} 두 점의 수직이등분선이라, 두 점을 지나는 원의 중심은 모두 ${A} 위에 있어요.`]); }
-      else if (arc) out.push([t, `${jo(P, '이/가')} ${A} 위에 있어 대칭해도 제자리예요. 대신 ${P}에서 ${A}에 수선을 긋고, ${jo(P, '과/와')} 그 수선과 ${jo(B, '을/를')} 고르세요. 중심이 ${A} 위이고 ${jo(P, '을/를')} 지나는 원은 모두 그 수선에 접해요.`]);
-      else if (perp(a, b)) out.push([t, `${jo(P, '과/와')} 두 선의 교점을 지름의 양 끝으로 하는 원이에요.`]);
-      else { mirror = true; out.push([t, `${jo(P, '이/가')} ${A} 위에 있어 대칭해도 제자리예요. 대신 ${jo(B, '을/를')} ${A}에 대칭한 선을 만들고, ${jo(P, '과/와')} ${jo(B, '과/와')} 그 선을 고르세요.`]); }
-    }
-    return out.length ? { title: mirror ? '대칭으로 작도하기' : '한 단계씩 작도하기', list: out } : null;
+    const line = id === '점선선-2', [p, ...q] = canon(objs), r = evaluate(byId[id], [p, ...q], {}), P = nm(p); if (r.bad) return [];
+    const has = (a, b) => r.slots.some(c => c && onL(a, c) && (!line || abs(abs(off(b, c)) - c.r) < 1e-6 * Math.max(1, c.r)));
+    return (line ? [q, [q[1], q[0]]] : [q]).filter(([a, b]) => has(a, b)).map(([a, b]) => {
+      const A = nm(a), B = nm(b), stay = `${jo(P, '은/는')} ${A} 위에 있어 대칭해도 제자리예요. 대신 `;
+      return [`중심이 ${A} 위이고, ${jo(P, '을/를')} 지나고 ${B}에 접하는 원`,
+        !onL(a, p) ? `편집의 대칭으로 ${jo(P, '을/를')} ${A}에 대칭한 점을 만들고, ${jo(P, '과/와')} 그 점과 ${jo(B, '을/를')} 고르세요. ${jo(A, '은/는')} 두 점의 수직이등분선이라, 두 점을 지나는 원의 중심은 모두 ${A} 위에 있어요.`
+          : !line ? `${stay}${P}에서 ${A}에 수선을 긋고, ${jo(P, '과/와')} 그 수선과 ${jo(B, '을/를')} 고르세요. 중심이 ${A} 위이고 ${jo(P, '을/를')} 지나는 원은 모두 그 수선에 접해요.`
+            : perp(a, b) ? `두 선의 교점을 만들고, 그 점과 ${jo(P, '을/를')} 고르세요. 두 선이 수직이라 중심이 ${A} 위인 원은 교점에서 ${B}에 접해요. 그래서 두 점이 지름의 양 끝이에요.`
+              : `${stay}편집의 대칭으로 ${jo(B, '을/를')} ${A}에 대칭한 선을 만들고, ${jo(P, '과/와')} ${jo(B, '과/와')} 그 선을 고르세요. 두 선이 ${A}에 대해 대칭이라, ${A} 위의 점은 어디서나 두 선까지의 거리가 같아요.`, id, a];
+    });
   };
   const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', seg: segOf(g), x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
   /* 지금 보이는 구간을 raw의 값으로 */
