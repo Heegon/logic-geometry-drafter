@@ -140,7 +140,9 @@ const Geo = (() => {
       ts = B > 0 ? [-K / B, null] : [null, -K / B];
     } else {
       let D = B * B - 4 * A * K;
-      if (abs(D) < 1e-10 * (B * B + abs(4 * A * K))) D = 0;
+      /* K는 큰 수끼리 지워진 나머지라, 그 수들의 크기만큼 오차가 남는다. 점이 선 위에 있어 꼭 접할 때 원이 사라지지 않게 한다 */
+      const size = x0.reduce((z, x, i) => z + x * x + abs(w[i] * x), abs(w[3]));
+      if (abs(D) < 1e-10 * (B * B + abs(4 * A * K)) + 1e-13 * abs(A) * size) D = 0;
       if (D < 0) return none;
       ts = [(-B + sqrt(D)) / 2 / A, (-B - sqrt(D)) / 2 / A];
     }
@@ -801,6 +803,40 @@ const Geo = (() => {
               : `${stay}편집의 대칭으로 ${jo(B, '을/를')} ${A}에 대칭한 선을 만들고, ${jo(P, '과/와')} ${jo(B, '과/와')} 그 선을 고르세요. 두 선이 ${A}에 대해 대칭이라, ${A} 위의 점은 어디서나 두 선까지의 거리가 같아요.`, id, a];
     });
   };
+  /* 접하는 원을 한 단계씩 작도하는 길(보조 설명). 지금 배치에 맞는 길 하나만.
+     결과: {steps:[글], why, far, fig:{given 고른 것, help 도움 선, small 작은 원, res 결과 하나, pts:[[이름, 점]]}} */
+  const HOWTO = ['점선선-1', '점점선-1'];
+  const howto = (id, objs, names = []) => {
+    if (!HOWTO.includes(id)) return null;
+    const os = canon(objs), r = evaluate(byId[id], os, {}), cs = r.slots.filter(Boolean).sort((a, b) => a.r - b.r); if (r.bad || !cs.length) return null;
+    /* 도움 점의 이름은 이미 있는 이름과 겹치지 않게 */
+    const used = new Set([...names, ...os.map(o => o.name)]), call = w => { const n = [w, ...'KRSTUVWXYZ'].find(x => !used.has(x)) || w + '′'; used.add(n); return n; };
+    const c = cs[0], C0 = P(c.x, c.y), two = cs.length > 1, thru = (a, b) => L(a.x, a.y, b.x - a.x, b.y - a.y), up = (p, l) => { l = li(l); return L(p.x, p.y, -l.dy, l.dx); }, along = (p, l) => { l = li(l); return L(p.x, p.y, l.dx, l.dy); };
+    const out = (steps, why, help, pts, more = {}) => ({ steps, why, far: null, ...more, fig: { given: os, help, small: null, res: c, pts: [...os.filter(o => o.t === 'P').map(o => [o.name, o]), ...pts], ...more.fig } });
+    const pair = id === '점선선-1', p = os[0], N = nm(p), q = pair ? null : os[1], ls = os.filter(isLine), on = pair ? ls.find(l => onL(l, p)) : null;
+    const last = (m, by) => two ? `${by} 만나는 두 점이 중심이에요.` : `${by} 만나는 점 ${m}${hasBat(m) ? '이' : '가'} 중심이에요.`;
+    /* 닮음: 중심이 놓이는 선 m 위에 작은 원을 그리고, O에서 확대해 P를 지나게 한다 */
+    const grow = (O, m, name, first, touch, both, why) => {
+      const d = dist(O, C0), far = d > 7 * c.r, f = far ? 1 - 2.4 * c.r / d : .5, at = z => P(O.x + (z.x - O.x) * f, O.y + (z.y - O.y) * f), M = at(C0), Q = at(p), [o, mm, qq, cc] = ['O', 'M', 'Q', 'C'].map(call), small = C(M, c.r * f);
+      const open2 = `${name} 위에 점 ${mm}${hasBat(mm) ? '을' : '를'} 찍고, ${mm}${hasBat(mm) ? '과' : '와'} ${jo(nm(touch), '을/를')} 골라 선에 접하는 작은 원을 그리세요.`, x = { far: far ? o : null, fig: { small } }, O0 = far ? [] : [[o, O]];
+      if (pair && onL(m, p)) {
+        const T0 = foot(M, touch), T = foot(C0, touch), [n, t] = ['N', 'T'].map(call);
+        return out([first(o), `${open2} 작은 원이 ${jo(nm(touch), '과/와')} 닿은 점이 ${n}, ${jo(name, '과/와')} 만나는 점이 ${qq}예요.`, `${N}에서 직선 ${qq}${n}에 평행한 선을 그어 ${jo(nm(touch), '과/와')} 만나는 점 ${jo(t, '을/를')} 찾으세요.`, `${t}에서 ${nm(touch)}에 그은 수선이 ${jo(name, '과/와')} 만나는 점 ${jo(cc, '이/가')} 중심이에요. ${jo(qq, '이/가')} 둘이라 원도 둘이에요.`], why(o, qq), [m, thru(Q, T0), thru(p, T), thru(T, C0)], [...O0, [mm, M], [qq, Q], [n, T0], [t, T], [cc, C0]], x);
+      }
+      return out([first(o), open2 + (pair ? ' 두 선에 모두 접해요.' : ''), `직선 ${o}${p.name}${hasBat(p.name) ? '이' : '가'} 작은 원과 만나는 점이 ${qq}예요.${both === 'one' ? ` 닿은 점인 ${o} 말고 다른 점이에요.` : ''}`, `${N}에서 직선 ${mm}${qq}에 평행한 선을 그으세요. ${jo(name, '과/와')} 만나는 점 ${jo(cc, '이/가')} 중심이에요.${both === 'one' ? '' : ` ${jo(qq, '이/가')} 둘이라 원도 둘이에요.`}${both === 'big' ? ' 하나는 너무 커서 작도판에 나오지 않아요.' : ''}`], why(o, qq), [m, thru(O, p), thru(M, Q), thru(p, C0)], [...O0, [mm, M], [qq, Q], [cc, C0]], x);
+    };
+    if (pair) {
+      const [a, b] = ls;
+      if (para(a, b)) { const m = along(C0, a), cc = call('C'); return out([`${jo(nm(a), '과/와')} ${nm(b)}의 한가운데에 평행선을 그으세요.`, `${jo(N, '을/를')} 중심으로, 두 선 사이 거리의 절반을 반지름으로 하는 원을 그리세요.`, last(cc, '그 원과 한가운데 평행선이')], '두 평행선에 접하는 원은 반지름이 모두 두 선 사이 거리의 절반이에요.', [m, C(p, c.r)], [[cc, C0]]); }
+      const [O] = LL(a, b), m = thru(O, C0);
+      if (on) { const cc = call('C'); return out([`${N}에서 ${nm(on)}에 수선을 그으세요.`, `${jo(nm(a), '과/와')} ${jo(nm(b), '이/가')} 이루는 각의 이등분선 두 개를 그으세요.`, last(cc, '수선과 이등분선이')], `${jo(N, '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 선에서 거리가 같으니 이등분선 위에도 있어요.`, [up(p, on), m, up(O, m)], [[cc, C0]]); }
+      return grow(O, m, '이등분선', o => `두 선의 교점을 ${o}${hasBat(o) ? '이라고' : '라고'} 하고, ${jo(N, '이/가')} 있는 쪽 각의 이등분선을 그으세요.`, a, two ? '' : 'big', (o, k) => `작은 원을 ${o}에서 확대하면 늘 두 선에 접해요. ${jo(k, '이/가')} ${p.name}에 올 때까지 확대한 것이 찾는 원이에요.`);
+    }
+    const [l] = ls, m = up(mid(p, q), thru(p, q)), t = [p, q].find(x => onL(l, x)), AB = `${jo(N, '과/와')} ${nm(q)}`;
+    if (t) { const cc = call('C'); return out([`${nm(t)}에서 ${nm(l)}에 수선을 그으세요.`, `${AB}의 수직이등분선을 그으세요.`, last(cc, '두 선이')], `${jo(nm(t), '이/가')} 접점이라 중심은 그 수선 위에 있고, 두 점에서 거리가 같으니 수직이등분선 위에도 있어요.`, [up(t, l), m], [[cc, C0]]); }
+    if (para(m, l)) { const cc = call('C'); return out([`${AB}의 수직이등분선을 그으세요. ${jo(nm(l), '과/와')} 평행해요.`, `${jo(N, '을/를')} 중심으로, 두 평행선 사이의 거리를 반지름으로 하는 원을 그리세요.`, last(cc, '그 원과 수직이등분선이')], `중심이 수직이등분선 위에 있으면 ${nm(l)}까지의 거리가 늘 같아서 반지름이 정해져요.`, [m, C(p, c.r)], [[cc, C0]]); }
+    return grow(LL(m, l)[0], m, '수직이등분선', o => `${AB}의 수직이등분선을 긋고, ${jo(nm(l), '과/와')} 만나는 점을 ${o}${hasBat(o) ? '이라고' : '라고'} 하세요.`, l, perp(m, l) ? 'one' : two ? '' : 'big', (o, k) => `작은 원을 ${o}에서 확대하면 늘 ${nm(l)}에 접해요. ${jo(k, '이/가')} ${p.name}에 올 때까지 확대한 것이 찾는 원이에요. 중심이 수직이등분선 위라 ${q.name}도 지나요.`);
+  };
   const asSeen = g => { if (g.t !== 'S' || !g.full) return g; const l = li(g); return { t: 'L', seg: segOf(g), x: l.x, y: l.y, dx: l.dx, dy: l.dy, id: g.id, name: g.name }; };
   /* 지금 보이는 구간을 raw의 값으로 */
   const shown = (raw, g) => {
@@ -870,6 +906,6 @@ const Geo = (() => {
     if (g.t === 'C' && g.arc) { const [p, q] = [g.arc[0], g.arc[0] + g.arc[1]].map(t => par1(h, f(at1(g, t)))); return { ...h, arc: [v.k === 'm' ? q : p, g.arc[1]] }; }
     return h;
   };
-  return { dress, look, sketch, ways, segOf, NEXT, routes, LL, CC, LC, tangents, para, perp, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
+  return { dress, look, sketch, ways, howto, HOWTO, segOf, NEXT, routes, LL, CC, LC, tangents, para, perp, flat, ranged, widen, asSeen, shown, cuts, trim, pieces, join, carrier, xform, turn, meet, par1, at1, norm, kindOf, endAt, ops, byId, canon, opsFor, evaluate, read, typed, same, li, len, dist, foot, ends, P, L, S, C, nm, jo, within, onL, onC, isLine, rot };
 })();
 if (typeof module !== 'undefined') module.exports = Geo;

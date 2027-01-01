@@ -401,7 +401,7 @@ const panel = () => {
     const on = open === op.id, gs = r.bad ? [] : r.slots.filter(Boolean).map(g => G.look(op, objs, g)), need = op.input.length;
     if (r.bad && !need) return `<div class="op no${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}"><span><b>${esc(op.name)}</b><i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i></span></button></div>`;
     const ext = gs.length && gs.every(g => g.ext);
-    return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : op.quiet && !on ? '<i>가리키거나 누르면 작도판에 보여요.</i>' : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
+    return `<div class="op${on ? ' open' : ''}"><button data-op="${op.id}" aria-expanded="${on}">${thumb(objs, gs)}<span><b>${esc(op.name)}</b>${need ? `<i>${esc(op.input.map(f => f.label).join(', '))} 넣기</i>${r.bad && !on ? `<i><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</i>` : ''}` : op.quiet && !on ? '<i>가리키거나 누르면 작도판에 보여요.</i>' : G.HOWTO.includes(op.id) && !on ? '<i>누르면 작도하는 방법도 보여요.</i>' : ext ? '<i>보이는 부분끼리는 닿지 않지만 연장하면 만나요. 그 교점을 만들까요?</i>' : ''}</span><em>${gs.length ? gs.length + '개' : '없음'}</em></button>${on ? more(op, r, gs) : ''}</div>`;
   };
   const next = G.routes(objs);
   $('list').innerHTML = (A.length ? `<h2>바로 만들 수 있는 것 <small>${A.length}가지</small></h2>${A.map(row).join('')}` : '') + (B.length ? `<h2>값을 넣어 만드는 것 <small>${B.length}가지</small></h2>${B.map(row).join('')}` : '') + (Z.length ? `<h2>지금은 만들 수 없는 것 <small>${Z.length}가지</small></h2>${Z.map(row).join('')}` : '') + (next ? `<h2>후속 작도 <small>${next.list.length}가지</small></h2><p class="lead">${esc(next.lead)}</p><ul class="next">${next.list.map(([n, t, id, on]) => { const k = G.sketch(id, objs, on); return `<li>${thumb(objs, k.gs, k.base)}<span><b>${esc(n)}</b>${esc(t)}</span></li>`; }).join('')}</ul>` : '');
@@ -529,7 +529,20 @@ const typeKey = e => {
 const more = (op, r, gs) => {
   const v = vals[op.id]; let h = `<p>${esc(op.fact)}</p>`;
   if (op.input.length) h += `<div class="fields">${op.input.map(f => { const x = v[f.key], ref = x && x.ref; return `<label for="f-${f.key}">${esc(f.label)}<input id="f-${f.key}" data-f="${f.key}" inputmode="${f.any ? 'text' : 'decimal'}" value="${ref ? esc(f1(G.len(G.segOf(geo.get(x.ref))))) : esc(x ?? '')}"></label>${f.len ? `<button class="alt" data-len="${f.key}" aria-pressed="${!!pickLen}">${ref ? esc(G.nm(geo.get(x.ref))) + '의 길이' : '선분 길이 쓰기'}</button>` : ''}`; }).join('')}</div>${pickLen ? '<p>작도판에서 길이로 쓸 선분을 눌러 주세요.</p>' : ''}`;
-  return `<div class="more">${h}<div id="outs">${outs(r, gs, op)}</div></div>`;
+  const w = G.howto(op.id, selObjs(), doc.map(o => o.name));
+  return `<div class="more">${h}<div id="outs">${outs(r, gs, op)}</div>${w ? `<h3>이렇게 작도해요</h3>${howFig(w)}<ol class="how">${w.steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol><p class="because"><b>까닭</b> ${esc(w.why)}</p>` : ''}</div>`;
+};
+/* 작도하는 길의 그림: 고른 것은 진하게, 도움 선은 파선, 결과는 후보의 색. 이름은 비어 있는 쪽에 쓴다 */
+const howFig = ({ fig: f, far }) => {
+  const w = 340, h = 230, box = f.pts.map(([, p]) => [p.x, p.y]), ring = c => box.push([c.x - c.r, c.y - c.r], [c.x + c.r, c.y + c.r]); ring(f.res); if (f.small) ring(f.small);
+  const [[a, b], [c, d]] = [0, 1].map(i => [Math.min(...box.map(p => p[i])), Math.max(...box.map(p => p[i]))]), k = Math.min((w - 52) / (b - a), (h - 44) / (d - c)), fx = x => w / 2 + (x - (a + b) / 2) * k, fy = y => h / 2 - (y - (c + d) / 2) * k;
+  const all = [...f.given.filter(G.isLine).map(G.li), ...f.help, ...(f.small ? [f.small] : []), f.res], put = [], at = (g, s) => shape(g, fx, fy, k, w, h, `fill="none" stroke="${s}"`, 3.2);
+  const text = f.pts.map(([n, p]) => {
+    let best, bs = -Infinity;
+    for (const R of [14, 19]) for (let i = 0; i < 16; i++) { const t = i * Math.PI / 8, x = fx(p.x) + R * Math.cos(t), y = fy(p.y) - R * Math.sin(t), q = { x: p.x + R * Math.cos(t) / k, y: p.y + R * Math.sin(t) / k }; if (x < 9 || x > w - 9 || y < 10 || y > h - 8) continue; const s = Math.min(10, ...all.map(g => curveDist(g, q) * k)) + 1.5 * Math.min(16, ...put.map(z => Math.hypot(z[0] - x, z[1] - y)), ...f.pts.map(([, z]) => Math.hypot(fx(z.x) - x, fy(z.y) - y))) - R * .1; if (s > bs) { bs = s; best = [x, y]; } }
+    best ||= [fx(p.x) + 12, fy(p.y) - 10]; put.push(best); return `<text x="${best[0].toFixed(1)}" y="${(best[1] + 5).toFixed(1)}" text-anchor="middle">${esc(n)}</text>`;
+  }).join('');
+  return `<figure class="howfig"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="작도 순서를 그린 그림">${f.help.map(g => at(g, 'var(--soft)').replace('/>', ' stroke-width="1" stroke-dasharray="5 4"/>')).join('')}${f.small ? at(f.small, 'var(--hot)').replace('/>', ' stroke-width="1.5"/>') : ''}${f.given.filter(G.isLine).map(g => at(G.li(g), 'var(--ink)').replace('/>', ' stroke-width="1.8"/>')).join('')}${at(f.res, 'var(--new)').replace('/>', ' stroke-width="2"/>')}${f.pts.map(([, p], i) => `<circle cx="${fx(p.x)}" cy="${fy(p.y)}" r="${i < f.given.filter(g => g.t === 'P').length ? 4 : 3}" fill="var(--ink)"/>`).join('')}${text}</svg>${far ? `<figcaption>점 ${esc(G.jo(far, '은/는'))} 멀리 있어 그림에는 없어요.</figcaption>` : ''}</figure>`;
 };
 const outs = (r, gs, op = {}) => {
   if (r.bad) return `<p><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</p>`;
@@ -1295,7 +1308,7 @@ aside.addEventListener('click', e => {
   if (d.op) {
     const op = G.byId[d.op], r = cur0(op); pickLen = null;
     if (open === d.op) open = null;
-    else if (!r.bad && !op.quiet && !op.input.length && r.slots.filter(Boolean).length === 1) return make(op, [r.slots.findIndex(Boolean)]);
+    else if (!r.bad && !op.quiet && !G.HOWTO.includes(op.id) && !op.input.length && r.slots.filter(Boolean).length === 1) return make(op, [r.slots.findIndex(Boolean)]);
     else open = d.op;
     hot = []; findCands(); panel(); draw(); if (open) { const f = $('list').querySelector(`[data-op="${open}"]`); f.focus({ preventScroll: true }); f.parentNode.scrollIntoView({ block: 'nearest' }); } return;
   }

@@ -59,6 +59,22 @@ const parts = {
     const u = await page(b, [...CROSS, O(7, 'E', 'tip', [5], 1)], {}, { ver: 4 }); await u.tool('trim1'); await u.c(-2, 0); await u.c(1, 2); await u.keyboard.press('Escape'); await u.step('E'); ok((await u.innerText('#sel')).includes('(1, 0)'), '아무것도 만들지 않은 끝점은 새 끝으로: ' + (await u.innerText('#sel')).split('\n')[0]);
     const q = await page(b, [...CROSS, O(7, 'E', 'tip', [5], 1), free(8, 'G', 4, 3), ln(9, 'c', 7, 8), O(10, '원1', '1-1', [8], 0, { r: { ref: 5 } })], {}, { ver: 4 }); await q.tool('brk'); await q.c(-2, 0); await q.c(1, 2); const d = await q.doc(); ok(d.find(o => o.name === 'E').op === 'tip' && d.find(o => o.name === 'E').par[0] !== 5, '끊으면 끝점은 마지막 조각을 따라감'); ok(d.find(o => o.name === '원1').v.r === 8, '길이로 쓴 값은 지금 길이로: ' + JSON.stringify(d.find(o => o.name === '원1').v));
   },
+  async 작도방법(b) {
+    const A = (id, n, x, y) => free(id, n, x, y), sel = async (p, l) => { for (const s of l) await p.step(s); }, T1 = '점을 지나고 두 선에 접하는 원', T2 = '두 점을 지나고 선에 접하는 원';
+    const V = [A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', -6, -3.5), A(4, 'D', 3, 4)], W = { /* 배치마다 [그림, 고를 것, 항목, 적혀야 할 말] */
+      일반: [[...V, A(5, 'P', 1, 0), ln(6, 'a', 1, 2), ln(7, 'b', 3, 4)], ['P', 'a', 'b'], T1, '직선 MQ에 평행'], 이등분선: [[A(1, 'A', -5, 0), A(2, 'B', 5, 0), A(3, 'C', 0, -4), A(4, 'D', 0, 4), A(5, 'P', 2, 2), ln(6, 'a', 1, 2), ln(7, 'b', 3, 4)], ['P', 'a', 'b'], T1, '직선 QN에 평행'],
+      선위: [[...V, A(5, 'P', 2, -3), ln(6, 'a', 1, 2), ln(7, 'b', 3, 4)], ['P', 'a', 'b'], T1, '이등분선 두 개'], 평행: [[A(1, 'A', -5, 2), A(2, 'B', 5, 2), A(3, 'C', -5, -2), A(4, 'D', 5, -2), A(5, 'P', 1, 1), ln(6, 'a', 1, 2), ln(7, 'b', 3, 4)], ['P', 'a', 'b'], T1, '한가운데에 평행선'],
+      두점: [[A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', -2, 0), A(4, 'D', 2, 2), ln(6, 'a', 1, 2)], ['C', 'D', 'a'], T2, 'Q가 둘이라'], 나란히: [[A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', -2, 1), A(4, 'D', 2, 1), ln(6, 'a', 1, 2)], ['C', 'D', 'a'], T2, '닿은 점인 O 말고'],
+      수직: [[A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', 0, -1), A(4, 'D', 0, 2), ln(6, 'a', 1, 2)], ['C', 'D', 'a'], T2, '두 평행선 사이의 거리'], 두점선위: [[A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', -2, -3), A(4, 'D', 2, 1), ln(6, 'a', 1, 2)], ['C', 'D', 'a'], T2, '점 C에서 선분 a에 수선'],
+      먼곳: [[A(1, 'A', -6, -3), A(2, 'B', 6, -3), A(3, 'C', 0, -1), A(4, 'D', .2, 2), ln(6, 'a', 1, 2)], ['C', 'D', 'a'], T2, '직선 MQ에 평행'] };
+    const look = p => p.locator('.howfig').evaluate(f => { const t = [...f.querySelectorAll('text')].map(e => e.getBoundingClientRect()), s = f.querySelector('svg').getBoundingClientRect(); return { n: t.length, hit: t.some((a, i) => t.some((b, j) => j > i && a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 5 && b.top < a.bottom - 5)), out: t.some(a => a.left < s.left || a.right > s.right || a.top < s.top - 2 || a.bottom > s.bottom + 2) }; });
+    for (const [k, [doc, pick, name, say]] of Object.entries(W)) {
+      const p = await page(b, doc, { deviceScaleFactor: 1 }); await sel(p, pick); const n = await p.aux(), c = await p.steps(); ok(n > 0 && await p.locator('.how').count() === 0, k + ': 펼치기 전에는 후보만'); await p.op(name).click();
+      const t = (await p.locator('.more').innerText()).replace(/\n/g, ' '); ok(t.includes('이렇게 작도해요') && t.includes(say) && t.includes('까닭') && await p.steps() === c, `${k}: 맞는 길`); const r = await look(p); ok(r.n > 1 && !r.hit && !r.out, `${k}: 그림의 글자 ${JSON.stringify(r)}`); ok((k === '먼곳') === (await p.locator('.howfig figcaption').count() === 1), k + ': 먼 교점은 글로'); await p.locator('.howfig').scrollIntoViewIfNeeded(); await p.locator('aside').screenshot({ path: path.join(TMP, `how-${k}.png`) });
+      if (k === '수직') { await p.locator('[data-make]').first().click(); ok(await p.steps() === c + 1, '원 고르기는 그대로'); }
+    }
+    const m = await page(b, W.일반[0], { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); await sel(m, W.일반[1]); await m.op(T1).tap(); ok(await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !(await look(m)).hit, '휴대폰에서도 읽힘'); await m.locator('.howfig').scrollIntoViewIfNeeded(); await m.shot('how-m');
+  },
   async 대칭작도(b) {
     const PL = [free(1, 'A', -6, 0), free(2, 'B', 6, 0), free(3, 'C', -5, 4), free(4, 'D', 5, 3), free(5, 'P', 0, -2), ln(6, 'a', 1, 2), ln(7, 'b', 3, 4)];
     const ops = p => p.locator('.op b').allInnerTexts(), next = p => p.locator('.next li').allInnerTexts();
