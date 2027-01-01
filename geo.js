@@ -762,7 +762,8 @@ const Geo = (() => {
     }
     if (!ms.length) return g;
     const as = ms.map(p => norm(par1(g, p))).sort((a, b) => a - b);
-    if (as.length === 1) return { ...g, arc: [as[0] - PI / 6, PI / 3] };
+    /* 한 점이 중심인 원은 지름인 원처럼 반원. 전에 그린 것은 짧은 호 그대로 */
+    if (as.length === 1) return { ...g, arc: op.id === '점점-6' && !early ? [as[0] - PI / 2, PI] : [as[0] - PI / 6, PI / 3] };
     let best = 0, gap = -1;
     as.forEach((a, i) => { const w = norm(as[(i + 1) % as.length] - a); if (w > gap + 1e-7) { gap = w; best = i; } });
     return { ...g, arc: [as[(best + 1) % as.length], 2 * PI - gap] };
