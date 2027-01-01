@@ -530,19 +530,33 @@ const more = (op, r, gs) => {
   const v = vals[op.id]; let h = `<p>${esc(op.fact)}</p>`;
   if (op.input.length) h += `<div class="fields">${op.input.map(f => { const x = v[f.key], ref = x && x.ref; return `<label for="f-${f.key}">${esc(f.label)}<input id="f-${f.key}" data-f="${f.key}" inputmode="${f.any ? 'text' : 'decimal'}" value="${ref ? esc(f1(G.len(G.segOf(geo.get(x.ref))))) : esc(x ?? '')}"></label>${f.len ? `<button class="alt" data-len="${f.key}" aria-pressed="${!!pickLen}">${ref ? esc(G.nm(geo.get(x.ref))) + '의 길이' : '선분 길이 쓰기'}</button>` : ''}`; }).join('')}</div>${pickLen ? '<p>작도판에서 길이로 쓸 선분을 눌러 주세요.</p>' : ''}`;
   const w = G.howto(op.id, selObjs(), doc.map(o => o.name));
-  return `<div class="more">${h}<div id="outs">${outs(r, gs, op)}</div>${w ? `<h3>이렇게 작도해요</h3>${howFig(w)}<ol class="how">${w.steps.map(t => `<li>${esc(t)}</li>`).join('')}</ol><p class="because"><b>까닭</b> ${esc(w.why)}</p>` : ''}</div>`;
+  return `<div class="more">${h}<div id="outs">${outs(r, gs, op)}</div>${w ? `<h3>이렇게 작도해요</h3>${howFigs(w)}<p class="because"><b>까닭</b> ${esc(w.why)}</p>` : ''}</div>`;
 };
-/* 작도하는 길의 그림: 고른 것은 진하게, 도움 선은 파선, 결과는 후보의 색. 이름은 비어 있는 쪽에 쓴다 */
-const howFig = ({ fig: f, far }) => {
-  const w = 340, h = 230, box = f.pts.map(([, p]) => [p.x, p.y]), ring = c => box.push([c.x - c.r, c.y - c.r], [c.x + c.r, c.y + c.r]); ring(f.res); if (f.small) ring(f.small);
-  const [[a, b], [c, d]] = [0, 1].map(i => [Math.min(...box.map(p => p[i])), Math.max(...box.map(p => p[i]))]), k = Math.min((w - 52) / (b - a), (h - 44) / (d - c)), fx = x => w / 2 + (x - (a + b) / 2) * k, fy = y => h / 2 - (y - (c + d) / 2) * k;
-  const all = [...f.given.filter(G.isLine).map(G.li), ...f.help, ...(f.small ? [f.small] : []), f.res], put = [], at = (g, s) => shape(g, fx, fy, k, w, h, `fill="none" stroke="${s}"`, 3.2);
-  const text = f.pts.map(([n, p]) => {
-    let best, bs = -Infinity;
-    for (const R of [14, 19]) for (let i = 0; i < 16; i++) { const t = i * Math.PI / 8, x = fx(p.x) + R * Math.cos(t), y = fy(p.y) - R * Math.sin(t), q = { x: p.x + R * Math.cos(t) / k, y: p.y + R * Math.sin(t) / k }; if (x < 9 || x > w - 9 || y < 10 || y > h - 8) continue; const s = Math.min(10, ...all.map(g => curveDist(g, q) * k)) + 1.5 * Math.min(16, ...put.map(z => Math.hypot(z[0] - x, z[1] - y)), ...f.pts.map(([, z]) => Math.hypot(fx(z.x) - x, fy(z.y) - y))) - R * .1; if (s > bs) { bs = s; best = [x, y]; } }
-    best ||= [fx(p.x) + 12, fy(p.y) - 10]; put.push(best); return `<text x="${best[0].toFixed(1)}" y="${(best[1] + 5).toFixed(1)}" text-anchor="middle">${esc(n)}</text>`;
-  }).join('');
-  return `<figure class="howfig"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="작도 순서를 그린 그림">${f.help.map(g => at(g, 'var(--soft)').replace('/>', ' stroke-width="1" stroke-dasharray="5 4"/>')).join('')}${f.small ? at(f.small, 'var(--hot)').replace('/>', ' stroke-width="1.5"/>') : ''}${f.given.filter(G.isLine).map(g => at(G.li(g), 'var(--ink)').replace('/>', ' stroke-width="1.8"/>')).join('')}${at(f.res, 'var(--new)').replace('/>', ' stroke-width="2"/>')}${f.pts.map(([, p], i) => `<circle cx="${fx(p.x)}" cy="${fy(p.y)}" r="${i < f.given.filter(g => g.t === 'P').length ? 4 : 3}" fill="var(--ink)"/>`).join('')}${text}</svg>${far ? `<figcaption>점 ${esc(G.jo(far, '은/는'))} 멀리 있어 그림에는 없어요.</figcaption>` : ''}</figure>`;
+/* 작도하는 길의 그림: 단계마다 하나. 고른 것은 실선, 앞에서 그은 것은 가는 파선, 이번에 그리는 것은 굵게, 나오는 원은 후보의 색 */
+const howFigs = w => {
+  const W = 320, frames = w.frames, shared = frames.filter(f => !f.own);
+  const frame = list => { /* 같은 크기로 보일 그림들이 모두 들어가는 범위 */
+    const b = []; for (const f of list) { for (const [, p] of f.pts) b.push([p.x, p.y]); for (const c of [...f.old, ...f.now, ...(f.clip ? [] : f.res)]) if (c.t === 'C') b.push([c.x - c.r, c.y - c.r], [c.x + c.r, c.y + c.r]); for (const l of w.given.filter(G.isLine)) for (const [, p] of f.pts) { const q = G.foot(p, l); b.push([q.x, q.y]); } }
+    const [[x0, x1], [y0, y1]] = [0, 1].map(i => [Math.min(...b.map(p => p[i])), Math.max(...b.map(p => p[i]))]), k = Math.min((W - 52) / (x1 - x0 || 1), 186 / (y1 - y0 || 1)), h = Math.round(Math.max(130, (y1 - y0) * k + 44));
+    return { k, h, fx: x => W / 2 + (x - (x0 + x1) / 2) * k, fy: y => h / 2 - (y - (y0 + y1) / 2) * k, X: x => (x - W / 2) / k + (x0 + x1) / 2, Y: y => (h / 2 - y) / k + (y0 + y1) / 2 };
+  }, base = frame(shared);
+  const one = (f, n) => {
+    const { k, h, fx, fy, X, Y } = f.own ? frame([f]) : base, lines = w.given.filter(G.isLine).map(G.li), all = [...lines, ...f.old, ...f.now, ...f.res], put = [];
+    const at = (g, c) => shape(g, fx, fy, k, W, h, `class="${c}"`, 3.2), gap = (x, y) => Math.min(...all.map(g => curveDist(g, { x: X(x), y: Y(y) }) * k));
+    const far = (x, y, skip) => Math.min(99, ...put.map(z => Math.max(Math.abs(z[0] - x) - z[2], Math.abs(z[1] - y) * 1.3)), ...f.pts.filter(z => z !== skip).map(([, z]) => Math.hypot(fx(z.x) - x, fy(z.y) - y)));
+    let text = f.pts.map(z => {
+      const [name, p, c] = z; let best = null, bs = -Infinity;
+      for (const R of [14, 19]) for (let i = 0; i < 16; i++) { const t = i * Math.PI / 8, x = fx(p.x) + R * Math.cos(t), y = fy(p.y) - R * Math.sin(t); if (x < 9 || x > W - 9 || y < 10 || y > h - 8) continue; const s = Math.min(10, gap(x, y)) + 1.5 * Math.min(16, far(x, y, z)) - R * .1; if (s > bs) { bs = s; best = [x, y, 8]; } }
+      best ||= [fx(p.x) + 12, fy(p.y) - 10, 8]; put.push(best); return `<text class="${c}" x="${best[0].toFixed(1)}" y="${(best[1] + 5).toFixed(1)}">${esc(name)}</text>`;
+    }).join('');
+    if (f.tag) { /* 선의 이름은 그 선 옆의 가장 빈 곳에 */
+      const [name, l] = f.tag, hw = name.length * 6.5, L = G.li(l), px = fx(L.x), py = fy(L.y); let best = null, bs = -Infinity;
+      for (let d = -W * 2; d <= W * 2; d += 8) for (const s of [-1, 1]) for (const o of [0, hw * Math.abs(L.dy)]) { const x = px + L.dx * d + s * (13 * Math.abs(L.dy) + o) * Math.sign(L.dy || 1), y = py - L.dy * d + s * 13 * Math.max(.5, Math.abs(L.dx)); if (x < hw + 4 || x > W - hw - 4 || y < 11 || y > h - 9) continue; const z = Math.min(...[-1, -.5, 0, .5, 1].flatMap(e => [gap(x + e * hw, y - 4), gap(x + e * hw, y + 4)])), v = Math.min(z, 12) * 2 + Math.min(20, ...[-1, 0, 1].map(e => far(x + e * hw, y))) - 2 * Math.max(0, gap(x, y) - 16) - (z < 4 ? 60 : 0); if (v > bs) { bs = v; best = [x, y]; } }
+      if (best && bs > 0) text += `<text class="tag" x="${best[0].toFixed(1)}" y="${(best[1] + 4).toFixed(1)}">${esc(name)}</text>`;
+    }
+    return `<li><h4>${n + 1}. ${esc(f.title)}</h4><svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${esc(f.title)}">${f.old.map(g => at(g, 'was')).join('')}${lines.map(g => at(g, 'got')).join('')}${f.res.map(g => at(g, 'res')).join('')}${f.now.map(g => at(g, 'now')).join('')}${f.pts.map(([, p, c]) => `<circle class="${c}" cx="${fx(p.x).toFixed(1)}" cy="${fy(p.y).toFixed(1)}" r="${c === 'h' ? 3.5 : 4.5}"/>`).join('')}${text}</svg><p>${esc(f.text)}${!n && w.far ? ` ${esc(G.jo(w.far, '은/는'))} 멀리 있어 그림에는 없어요.` : ''}</p></li>`;
+  };
+  return `<ol class="how">${frames.map(one).join('')}</ol>`;
 };
 const outs = (r, gs, op = {}) => {
   if (r.bad) return `<p><span class="kind">${esc(r.bad.kind)}</span> ${esc(r.bad.msg)}</p>`;

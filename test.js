@@ -223,13 +223,16 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
 /* 접하는 원의 보조 설명: 적힌 길을 그대로 따라 하면 후보의 원이 모두 나온다 */
 {
   const ln = (q, t) => G.L(q.x, q.y, cos(t), sin(t)), th = (a, b) => Math.atan2(b.y - a.y, b.x - a.x), thru = (a, b) => ln(a, th(a, b)), N = (g, id, name) => ({ ...g, id, name }), X = (a, b) => G.LL(a, b)[0], up = (p, l) => { const q = G.li(l); return ln(p, Math.atan2(q.dy, q.dx) + PI / 2); }, near = (a, b, e = 1e-5) => G.dist(a, b) < e * (1 + Math.abs(a.x) + Math.abs(a.y));
-  const same = (A, B) => A.length === B.length && A.every(x => B.some(y => near(x, y, 1e-4))), P0 = () => G.P(u(-4, 4), u(-4, 4)), seen = {}, pts = w => Object.fromEntries(w.fig.pts);
-  /* 그림의 도움 선과 작은 원만 가지고 중심들을 다시 작도한다 */
-  const follow = (w, l, p) => {
-    const f = w.fig, m = f.help[0], t = w.steps.join(' ');
-    if (!f.small) { const c = f.help.find(g => g.t === 'C'); return c ? G.LC(m, c).filter((q, i, a) => q && !(i && a[0] && near(q, a[0], 1e-4))) : f.help.slice(1).map(g => X(f.help[0], g)); }
-    const s = pts(w), c = s.C || s[Object.keys(s).at(-1)], M = f.small, O = X(m, l), T0 = G.foot(M, l); ok(Math.abs(G.dist(M, T0) - M.r) < 1e-6 * (1 + M.r), '작은 원이 선에 접함'); ok(near(G.foot(M, m), M), 'M은 중심선 위');
-    return G.LC(thru(O, p), G.C(M, M.r)).filter(Boolean).map(Q => t.includes('닿은 점이') ? X(up(X(ln(p, th(Q, T0)), l), l), m) : near(Q, O, 1e-4) ? null : X(ln(p, th(M, Q)), m)).filter((q, i, a) => q && !(i && a[0] && near(q, a[0], 1e-4)));
+  const same = (A, B) => A.length === B.length && A.every(x => B.some(y => near(x, y, 1e-4))), P0 = () => G.P(u(-4, 4), u(-4, 4)), seen = {};
+  /* 그림에 놓인 점이 적힌 말대로인지 확인하고, 나온 중심을 돌려준다 */
+  const par2 = (a, b, c, d) => G.dist(a, b) < 1e-4 || G.dist(c, d) < 1e-4 || Math.abs(Math.sin(th(a, b) - th(c, d))) < 1e-4, follow = (w, l, p) => {
+    const f = w.frames, z = {}; for (const x of f) for (const [n, q] of x.pts) { ok(!z[n] || near(z[n], q), `${n}은 단계마다 같은 자리`); z[n] = q; }
+    for (const x of f) { ok(x.title && x.text.length < 130 && x.now.length + x.res.length > 0, '단계마다 새로 그리는 것: ' + x.text.length); for (const c of x.res) ok(Math.abs(G.dist(c, p) - c.r) < 1e-4 * (1 + c.r), '나온 원이 점을 지남'); }
+    if (z.M) {
+      const small = f[0].now.find(g => g.t === 'C'), m = f[0].old[0], T0 = G.foot(z.M, l); ok(Math.abs(G.dist(z.M, T0) - small.r) < 1e-6 * (1 + small.r) && near(G.foot(z.M, m), z.M), '작은 원은 선에 접하고 M은 중심선 위');
+      const O = X(m, l), cs = f.flatMap(x => x.res); cs.forEach((c, i) => { const Q = z[i ? 'Q′' : 'Q'], C = G.P(c.x, c.y); ok(Math.abs(G.dist(Q, z.M) - small.r) < 1e-4 * (1 + small.r) && par2(O, Q, O, p) && near(G.foot(C, m), C, 1e-4), 'Q와 중심의 자리'); ok(z.N ? par2(Q, z.N, p, z[i ? 'T′' : 'T'] || G.foot(C, l)) && near(z.N, T0) : par2(z.M, Q, p, C), '평행'); });
+    }
+    return f.at(-1).title === '원 그리기' ? f.at(-1).res : f.flatMap(x => x.res);
   };
   for (let i = 0; i < 400; i++) {
     const O = P0(), t = u(0, 6.28), h = u(.15, 1.4), a = N(ln(O, t - h), 2, 'a'), b = N(ln(O, t + h), 3, 'b'), d = u(1, 5), l = N(a, 3, 'a'), at = (x, y) => { const p = G.at1(l, x), n = G.li(l); return G.P(p.x + y * n.dy, p.y - y * n.dx); }, par = N(ln(at(0, u(1, 3)), t - h), 3, 'b'), y = u(.5, 3), x = u(-3, 3);
@@ -237,11 +240,11 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
       '점점선-1': { 일반: [at(x, y), at(x + u(.5, 3), y + u(.3, 2)), l], 나란히: [at(x, y), at(x + u(.5, 3), y), l], 수직: [at(x, y), at(x, y + u(.3, 2)), l], 선위: i % 2 ? [at(x, 0), at(x + 1, y), l] : [at(x + 1, y), at(x, 0), l] } };
     for (const [id, cs] of Object.entries(D)) for (const [k, raw] of Object.entries(cs)) {
       const os = raw.map((g, j) => g.t === 'P' ? N(g, 10 + j, 'PR'[j]) : g), r = G.evaluate(G.byId[id], G.canon(os), {}).slots.filter(Boolean), w = G.howto(id, os, ['P', 'R', 'a', 'b']); if (r.some(c => c.r > 1e4)) continue;
-      ok(!!w, `${id} ${k} 길이 있음`); if (!w) continue; seen[id + k] = w; ok(!/undefined|NaN|null/.test(JSON.stringify(w.steps) + w.why + w.fig.pts.map(x => x[0] + x[1].x + x[1].y)), '글과 그림'); const got = follow(w, a, os[0]); ok(same(r, got), `${id} ${k} 따라 하면 같은 원 ${r.length}/${got.length}`); ok(w.steps.at(-1).includes('두 점이') || w.steps.at(-1).includes('둘이라') ? r.length === 2 : r.length === 1, `${id} ${k} 개수의 말`);
+      ok(!!w, `${id} ${k} 길이 있음`); if (!w) continue; seen[id + k] = w; ok(!/undefined|NaN|null/.test(w.frames.map(f => f.title + f.text + f.pts.map(x => x[0] + x[1].x + x[1].y)).join() + w.why + (w.far || '')), '글과 그림'); const got = follow(w, a, os[0]); ok(same(r, got), `${id} ${k} 그림의 원이 후보와 같음 ${r.length}/${got.length}`);
     }
   }
   ok(!/방멱/.test(JSON.stringify(seen)), '방멱 없음'); ok(G.howto('점선선-1', [N(G.P(0, 0), 1, 'A'), N(G.L(0, 0, 1, 0), 2, 'a'), N(G.L(0, 0, 0, 1), 3, 'b')]) === null, '안 되는 배치에는 없음');
-  const z = G.howto('점선선-1', [N(G.P(3, 1), 1, 'C'), N(G.L(0, 0, 1, 0), 2, 'a'), N(G.L(0, 0, 1, 2), 3, 'b')], ['C', 'M', 'a', 'b']); ok(new Set(z.fig.pts.map(x => x[0])).size === z.fig.pts.length && !z.fig.pts.some(x => x[0] === 'M'), '이름이 겹치지 않음'); if (process.env.SHOW) for (const k in seen) console.log(k, seen[k].steps, seen[k].why);
+  const z = G.howto('점선선-1', [N(G.P(3, 1), 1, 'C'), N(G.L(0, 0, 1, 0), 2, 'a'), N(G.L(0, 0, 1, 2), 3, 'b')], ['C', 'M', 'a', 'b']); { const n = [...new Set(z.frames.flatMap(f => f.pts.map(x => x[0])))]; ok(n.includes('C') && !n.includes('M') && z.frames.every(f => new Set(f.pts.map(x => x[0])).size === f.pts.length), '이름이 겹치지 않음 ' + n); } if (process.env.SHOW) for (const k in seen) console.log(k, '|', seen[k].frames.map((f, i) => `${i + 1}. ${f.title}: ${f.text}`).join('\n  '), '\n ', seen[k].why);
 }
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;
