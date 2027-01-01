@@ -7,10 +7,10 @@ const f1 = n => String(+n.toFixed(2));
    {id,name,op,par:[id],v:{},slot,part,hid} — op: 'free'|'on'|'end'(처음 구간의 끝)|'tip'(보이는 끝, 다듬으면 따라감)|'xf'(이동·회전·대칭)|'fix'(잘라서 관계를 지운 도형, g가 자리)|항목번호
    full:true 무한 직선이나 완전한 원으로 보임(우클릭) · vir:true 가상점 · tmp:true 아직 아무것도 만들지 않은 가상점(선택을 풀면 사라짐) · rng:[끝,끝] 다듬어서 정한 구간
    st:{c 색, w 굵기, d 선 종류, s 점 지름, p 점 모양} 기본과 다른 것만 · hid:true 숨김
-   iv:[…] 만들 때 고른 선의 보이는 구간(재료마다 하나, 처음 구간에 대한 비율). 새 선분의 길이를 여기서 정한다 · lg:1 이 규칙이 생기기 전에 그린 것 */
-/* 표시(anns)는 따로 둔다: {id,kind:'ang'|'len'|'par'|'txt',refs:[id],n 기호 개수,sides 각의 두 변의 쪽,right 직각,solo 무리 없음,text,pos 고정 자리,d 도형에서 떨어진 화면 거리,st}
-   같은 종류에서 개수가 같으면 한 무리이고, 무리는 서로 같거나 평행하다는 뜻이다 */
-const VER = 5;
+   iv:[…] 만들 때 고른 선의 보이는 구간(재료마다 하나, 처음 구간에 대한 비율). 새 선분의 길이를 여기서 정한다 · lg:1 이 규칙이 생기기 전에 그린 것(점점-6은 반원이 아니라 짧은 호이던 때) */
+/* 표시(anns)는 따로 둔다: {id,kind:'ang'|'len'|'par'|'txt',refs:[id],n 기호 개수,sides 각의 두 변의 쪽,right 직각,text,pos 고정 자리,d 도형에서 떨어진 화면 거리,st}
+   개수는 그린 사람이 고른다. 같거나 평행하다는 뜻을 따지지 않고, 직각만 정말 90°일 때 또렷하다 */
+const VER = 6;
 let doc = [], anns = [], mk = null, nextId = 1, raw = new Map(), geo = new Map(), seen = new Map(), sel = [], open = null, mode = 'sel', vals = {}, pickLen = null;
 const DEF = { pc: null, ps: 7, pp: 'dot', lc: null, lw: 1.5, ld: 'solid' };
 let opts = { axis: true, grid: true, snap: true, gsnap: false, keep: true, nopt: false, vals: false, def: { ...DEF } };
@@ -652,9 +652,9 @@ const TOOLS = {
   rotate: { name: '회전', tip: '돌릴 것과 회전 중심을 누르고, 각도를 넣거나 점·선 2개로 각도를 정하세요.', group: true, pts: true },
   mirror: { name: '대칭', tip: '뒤집을 것을 누르고, 대칭축이 될 선이나 대칭 중심이 될 점을 누르세요.', group: true, pts: true },
   del: { name: '삭제', tip: '지울 것을 누르세요. 그것으로 만든 것도 함께 지워져요. 표시를 누르면 표시만 지워요.' },
-  mAng: { name: '각 표시', mark: true, tip: '두 선이나 세 점을 고르세요. 90°면 직각 표시가 돼요. 크기가 같은 각은 호의 개수가 같아져요.' },
-  mLen: { name: '같은 길이 표시', mark: true, tip: '길이가 같은 선분을 둘 고르세요. 이미 표시한 선분과 함께 고르면 같은 무리가 돼요.' },
-  mPar: { name: '평행 표시', mark: true, tip: '평행한 선을 둘 고르세요. 이미 표시한 선과 함께 고르면 같은 무리가 돼요.' },
+  mAng: { name: '각 표시', mark: true, tip: '두 선이나 세 점을 고르세요. 90°면 직각 표시가 돼요. 호의 개수는 1, 2, 3 가운데 고를 수 있어요.' },
+  mLen: { name: '같은 길이 표시', mark: true, tip: '선분을 고르세요. 여럿을 함께 고르면 같은 개수로 붙어요. 빗금은 1, 2, 3개 가운데 고를 수 있어요.' },
+  mPar: { name: '평행 표시', mark: true, tip: '선을 고르세요. 여럿을 함께 고르면 같은 개수로 붙어요. 화살표는 1, 2, 3개 가운데 고를 수 있어요.' },
   mTxt: { name: '글자', mark: true, tip: '글자를 쓸 자리를 누르세요. 도형을 누르면 그 도형을 따라 움직이고, 빈 자리를 누르면 그 자리에 있어요.' },
 };
 let nums = { move: { x: 3, y: 0, n: 1 }, rotate: { a: 90, n: 1 } };
@@ -838,16 +838,12 @@ const angOf = a => {
   else { const [m, n] = a.refs.map(dirOf); if (!m || !n || !a.sides || G.para(m.l, n.l)) return null; v = G.LL(m.l, n.l)[0]; if (!v) return null; d = [m, n].map((u, i) => Math.atan2(u.y * a.sides[i], u.x * a.sides[i])); }
   let [a0, a1] = d, sw = G.norm(a1 - a0); if (sw > Math.PI) { a0 = a1; sw = TAU - sw; } return { v, a0, sw };
 };
-/* 무리를 견줄 값. 평행은 방향(0~180°) */
+/* 표시가 가리키는 값. 평행은 방향(0~180°) */
 const valOf = a => { if (a.kind === 'ang') { const g = angOf(a); return g && g.sw; } if (a.kind === 'len') { const g = geo.get(a.refs[0]), s = g && G.isLine(g) && spanSeg(a.refs[0]); return s ? G.len(s) : null; } if (a.kind === 'par') { const d = dirOf(a.refs[0]); return d && G.norm(2 * Math.atan2(d.y, d.x)); } return null; };
 /* 길이로 볼 구간: 보이는 두 끝. 무한히 늘렸으면 원래 구간 */
 const spanSeg = id => { const g = geo.get(id); return !g || !G.isLine(g) ? null : g.full ? core(byId(id)) : G.segOf(g); };
-const alike = (k, a, b) => k === 'par' ? Math.min(G.norm(a - b), G.norm(b - a)) < 2e-7 : eq(a, b);
-const mates = (kind, n) => anns.filter(a => a.kind === kind && a.n === n && !a.right && !a.solo && valOf(a) != null);
-/* 무리에서 가장 많은 값. 똑같이 갈리면 어느 쪽도 사실이 아니다 */
-const groupVal = (kind, n) => { const cl = []; for (const a of mates(kind, n)) { const v = valOf(a), c = cl.find(c => alike(kind, c.v, v)); if (c) c.n++; else cl.push({ v, n: 1 }); } cl.sort((a, b) => b.n - a.n); return !cl.length || (cl[1] && cl[1].n === cl[0].n) ? null : cl[0].v; };
-const markTrue = a => { if (a.kind === 'txt' || a.solo) return true; const v = valOf(a); if (v == null) return true; if (a.right) return Math.abs(v - Math.PI / 2) < 1e-7; const g = groupVal(a.kind, a.n); return g != null && alike(a.kind, g, v); };
-const usedN = kind => new Set(anns.filter(a => a.kind === kind && !a.right && !a.solo).map(a => a.n)), freeN = kind => { const u = usedN(kind); return [1, 2, 3, 4, 5, 6].find(n => !u.has(n)); };
+/* 사실인지 따지는 것은 직각뿐 */
+const markTrue = a => { if (!a.right) return true; const v = valOf(a); return v == null || Math.abs(v - Math.PI / 2) < 1e-7; };
 const markShown = a => a.refs.every(i => { const o = byId(i); return o && !o.hid && geo.has(i); });
 /* 화면에 그릴 조각: ds 선, at 가운데, val 값의 자리 */
 const markOf = a => {
@@ -905,17 +901,14 @@ const cleanMarks = (list, ids) => {
     else {
       if (a.kind === 'ang' ? len !== 2 && len !== 3 : len !== 1) continue;
       if (len === 2) { if (!Array.isArray(a.sides) || a.sides.length !== 2 || !a.sides.every(x => x === 1 || x === -1)) continue; m.sides = [...a.sides]; }
-      m.n = Number.isInteger(a.n) && a.n >= 1 && a.n <= 6 ? a.n : 1; if (a.kind === 'ang' && a.right) m.right = true; if (a.solo) m.solo = true;
+      m.n = Number.isInteger(a.n) && a.n >= 1 && a.n <= 6 ? a.n : 1; if (a.kind === 'ang' && a.right) m.right = true;
     }
     const st = cleanSt(a.st); if (st && st.c) m.st = { c: st.c }; used.add(m.id); out.push(m);
   }
   return out;
 };
-/* 참고 작도기의 각은 개수에 뜻이 없어서, 크기가 다른 각에는 다른 개수를 준다 */
-const sortMarks = () => {
-  anns = anns.filter(a => a.kind === 'txt' || valOf(a) != null); const list = anns.filter(a => a.kind === 'ang'), rest = anns.filter(a => a.kind !== 'ang'); anns = rest;
-  for (const a of list) { const v = valOf(a); if (Math.abs(v - Math.PI / 2) < 1e-7) a.right = true; else { const g = mates('ang', a.n).length ? groupVal('ang', a.n) : v; if (g == null || !eq(g, v)) { const same = [...usedN('ang')].find(n => { const w = groupVal('ang', n); return w != null && eq(w, v); }), n = same || freeN('ang'); if (n) a.n = n; else { a.n = 1; a.solo = true; } } } anns.push(a); }
-};
+/* 참고 작도기의 표시는 개수 그대로. 90°인 각만 직각 표시로 */
+const sortMarks = () => { anns = anns.filter(a => a.kind === 'txt' || valOf(a) != null); for (const a of anns) if (a.kind === 'ang' && Math.abs(valOf(a) - Math.PI / 2) < 1e-7) a.right = true; };
 const nm1 = i => geo.has(i) ? G.nm(geo.get(i)) : '?';
 const markName = a => {
   const c = a.kind === 'txt' ? '' : `${SIGN[a.kind]} ${a.n}개`, g = a.kind === 'ang' && angOf(a);
@@ -925,43 +918,35 @@ const markName = a => {
 };
 const markPanel = () => {
   const a = annOf(mk), ok = markTrue(a);
-  $('sel').innerHTML = `<h2>${esc(KIND[a.kind])} 표시</h2><p>${esc(markName(a))}</p>${ok ? '' : `<p class="why"><b>지금은 사실이 아니라서 흐려요.</b> ${a.right ? '두 선이 이루는 각이 90°가 아니에요.' : a.kind === 'par' ? '같은 개수로 표시한 선들이 평행하지 않아요.' : `같은 개수로 표시한 ${a.kind === 'len' ? '선분들의 길이' : '각들의 크기'}가 달라졌어요.`}</p>`}`;
-  $('list').innerHTML = `<div class="start"><div class="outs">${a.kind === 'txt' ? '<button class="alt" id="mkEdit">글자 고치기</button>' : a.right ? '' : `<button class="alt" id="mkN">${ok ? '개수 바꾸기' : '무리에서 빼기'}</button>`}<button class="alt" id="mkDel">표시 지우기</button></div><p>${a.kind === 'txt' ? '글자는 끌어서 옮길 수 있어요.' : a.right ? '점을 끌어도 흐려지지 않으면 작도로 정해진 직각이에요.' : '점을 끌어도 흐려지지 않으면 작도로 정해진 관계이고, 흐려지면 우연히 맞았던 관계예요. 표시를 우클릭해도 개수가 바뀌어요.'}</p></div>`;
+  $('sel').innerHTML = `<h2>${esc(KIND[a.kind])} 표시</h2><p>${esc(markName(a))}</p>${ok ? '' : `<p class="why"><b>지금은 사실이 아니라서 흐려요.</b> 두 선이 이루는 각이 90°가 아니에요.</p>`}`;
+  $('list').innerHTML = `<div class="start"><div class="outs">${a.kind === 'txt' ? '<button class="alt" id="mkEdit">글자 고치기</button>' : a.right ? '' : [1, 2, 3].map(n => `<button class="alt" data-mkn="${n}" aria-pressed="${a.n === n}">${SIGN[a.kind]} ${n}개</button>`).join('')}<button class="alt" id="mkDel">표시 지우기</button></div><p>${a.kind === 'txt' ? '글자는 끌어서 옮길 수 있어요.' : a.right ? '점을 끌어도 흐려지지 않으면 작도로 정해진 직각이에요.' : `크기나 길이와 상관없이 고를 수 있어요. 표시를 우클릭해도 개수가 바뀌어요. 정말 ${a.kind === 'par' ? '평행한지' : '같은지'}는 ‘해석’에서 확인하세요.`}</p></div>`;
 };
 const markList = () => anns.length ? `<h2>붙인 표시 <small>${anns.length}개</small></h2><ol class="steps">${anns.filter(a => a.refs.every(i => geo.has(i))).map(a => `<li><button data-mk="${a.id}"><span>${esc(markName(a))}${markTrue(a) ? '' : ' · 지금은 맞지 않음'}</span></button></li>`).join('')}</ol>` : '';
 const markTools = () => T.opts ? `<div class="outs">${T.opts.map((a, i) => `<button class="alt" data-mopt="${i}">${i + 1} · ${deg1(angOf(a).sw)}${a.refs.length === 3 ? ` · 꼭짓점 ${esc(geo.get(a.refs[0]).name)}` : ''}</button>`).join('')}</div>` : '';
 const markPrompt = () => {
   const n = T.tg.length; if (T.opts) return '작도판에서 표시할 각을 누르세요.';
   if (T.id === 'mTxt') return '글자를 쓸 자리나 도형을 누르세요.';
-  if (T.id === 'mLen') return n ? '길이가 같은 선분을 하나 더 누르세요.' : '첫 번째 선분을 누르세요.';
-  if (T.id === 'mPar') return n ? '평행한 선을 하나 더 누르세요.' : '첫 번째 선을 누르세요.';
+  if (T.id === 'mLen') return '빗금을 붙일 선분을 누르세요.';
+  if (T.id === 'mPar') return '화살표를 붙일 선을 누르세요.';
   return !n ? '각을 이루는 두 선이나 세 점을 누르세요.' : isP(T.tg[0]) ? `점을 ${3 - n}개 더 누르세요.` : '두 번째 선을 누르세요.';
 };
 const dropMark = id => { snap(); anns = anns.filter(a => a.id !== id); mk = null; hover = null; all(); say('표시를 지웠어요. 도형은 그대로예요.'); };
 const done = (ids, msg, why) => { if (T) reset(); else sel = []; all(); blink(ids); draw(); say(msg, why); };
-/* 고른 선들에 같은 길이나 평행을 붙인다. 안 되면 이유 */
+/* 고른 선들에 빗금이나 화살표를 붙인다. 이미 붙은 것이 있으면 그 개수에 맞춘다 */
 const tie = (kind, ids) => {
   const len = kind === 'len', bad = ids.find(i => len ? !spanSeg(i) : !G.isLine(geo.get(i))); if (bad) return say(len ? `${G.jo(nm1(bad), '은/는')} 길이가 정해진 선분이 아니라서 같은 길이 표시를 붙일 수 없어요.` : `${G.jo(nm1(bad), '은/는')} 선이 아니라서 평행 표시를 붙일 수 없어요.`);
-  const v = ids.map(i => valOf({ kind, refs: [i] })), k = v.findIndex(x => !alike(kind, x, v[0]));
-  if (k > 0) {
-    if (len) { const [p, q] = [v[0], v[k]], near = f1(p) === f1(q); say(near ? `거의 같지만 똑같지는 않아서 붙일 수 없어요. 두 길이의 차이는 ${Math.abs(p - q).toPrecision(2)}예요.` : `${G.jo(nm1(ids[0]), '은/는')} ${f1(p)}, ${G.jo(nm1(ids[k]), '은/는')} ${f1(q)}라서 길이가 달라요.`); }
-    else { const t = angOf({ kind: 'ang', refs: [ids[0], ids[k]], sides: [1, 1] }), th = t && Math.min(t.sw, Math.PI - t.sw); say(`${G.jo(nm1(ids[0]), '과/와')} ${G.jo(nm1(ids[k]), '이/가')} ${th ? (f1(th * 180 / Math.PI) === '0' ? '거의 평행하지만 조금 기울어서' : deg1(th) + '로 만나서') : '만나서'} 평행하지 않아요.`); } return false;
-  }
-  if (!len) for (let i = 0; i < ids.length; i++) for (let j = 0; j < i; j++) { const a = G.li(raw.get(ids[i])), b = G.li(raw.get(ids[j])); if (Math.abs(G.dist(a, G.foot(a, b))) < 1e-7) return say(`${G.jo(nm1(ids[j]), '과/와')} ${G.jo(nm1(ids[i]), '은/는')} 같은 직선 위에 있어서 평행 표시를 붙이지 않아요.`), false; }
-  const own = ids.map(i => anns.find(a => a.kind === kind && a.refs[0] === i)), good = own.filter(a => a && markTrue(a)), ns = [...new Set(good.map(a => a.n))].sort();
-  if (own.every(Boolean) && good.length === ids.length && ns.length === 1) { blink(own.map(a => a.id)); say('이미 같은 표시가 붙어 있어요.'); return false; }
-  const n = ns[0] || freeN(kind); if (!n) return say('무리가 6개라서 더 나눌 수 없어요.'), false;
-  snap(); for (const m of ns.slice(1)) for (const a of mates(kind, m)) if (markTrue(a)) a.to = n; for (const a of anns) if (a.to) { a.n = a.to; delete a.to; }
+  const own = ids.map(i => anns.find(a => a.kind === kind && a.refs[0] === i)), n = (own.find(Boolean) || { n: 1 }).n;
+  if (own.every(a => a && a.n === n)) { if (T) reset(); all(); blink(own.map(a => a.id)); draw(); return say('이미 표시했어요. 고르기에서 표시를 누르면 개수를 고를 수 있어요.'); }
+  snap();
   const out = ids.map((i, k) => { if (own[k]) { own[k].n = n; return own[k].id; } anns.push({ id: nextId++, kind, refs: [i], n }); return nextId - 1; });
-  done(out, `${KIND[kind]} 표시를 붙였어요: ${names(ids)}`, `표시를 우클릭하면 ${SIGN[kind]} 개수가 바뀌어요.`); return true;
+  done(out, `${KIND[kind]} 표시를 붙였어요: ${names(ids)}`, `표시를 누르거나 우클릭하면 ${SIGN[kind]} 개수를 바꿀 수 있어요.`);
 };
 const sidesAt = (id, p) => { const g = geo.get(id), r = raw.get(id), t = G.par1(G.li(r), p), [a, b] = g.full || (g.t === 'L' && !g.r) ? [-Infinity, Infinity] : G.shown(r, g), e = 1e-6 * (1 + Math.abs(t)), s = []; if (b - t > e) s.push(1); if (t - a > e) s.push(-1); return s; };
 const addAngle = a => {
   const { sw } = angOf(a), right = Math.abs(sw - Math.PI / 2) < 1e-7, key = x => { const g = angOf(x); return g && [g.v.x, g.v.y, g.a0, g.sw]; }, k = key(a), had = anns.find(x => x.kind === 'ang' && key(x) && key(x).every((y, i) => i === 2 ? near0(y - k[2]) : eq(y, k[i])));
   if (had) { if (T) reset(); all(); blink([had.id]); draw(); return say('이미 표시한 각이에요.'); }
-  const same = !right && [...usedN('ang')].sort().find(n => { const v = groupVal('ang', n); return v != null && eq(v, sw); }), n = same || freeN('ang'); snap();
-  const m = { id: nextId++, kind: 'ang', refs: a.refs, ...(a.sides && { sides: a.sides }), n: right ? 1 : n || 1, ...(right && { right: true }), ...(!right && !n && { solo: true }) }; anns.push(m);
-  done([m.id], right ? '직각 표시를 붙였어요.' : `각 표시를 붙였어요: ${deg1(sw)}${same ? '. 크기가 같은 각이 있어서 호의 개수를 맞췄어요.' : ''}`, right ? '' : '표시를 우클릭하면 호의 개수가 바뀌어요.');
+  snap(); const m = { id: nextId++, kind: 'ang', refs: a.refs, ...(a.sides && { sides: a.sides }), n: 1, ...(right && { right: true }) }; anns.push(m);
+  done([m.id], right ? '직각 표시를 붙였어요.' : `각 표시를 붙였어요: ${deg1(sw)}`, right ? '' : '표시를 누르거나 우클릭하면 호의 개수를 바꿀 수 있어요.');
 };
 /* 고른 두 선이나 세 점에서 나올 수 있는 각. 하나뿐이면 바로 붙인다 */
 const angles = ids => {
@@ -978,8 +963,7 @@ const startMark = id => {
   all();
   if (id === 'mTxt') { if (pre.length > 1) return say('글자는 도형 하나에 붙여요. 하나만 골라 주세요.'); go([]); return openNote({ ref: pre[0] }); }
   if (id === 'mAng') { if (pre.some(i => geo.get(i).t === 'C') || (pts.length && ls.length) || ls.length > 2) return say('각은 두 선이나 세 점으로 정해져요. 그렇게 골라 주세요.'); return pre.length === (pts.length ? 3 : 2) ? angles(pre) : go(pre); }
-  if (pre.length > 1) return tie(id === 'mLen' ? 'len' : 'par', pre);
-  const bad = id === 'mLen' ? !spanSeg(pre[0]) : !G.isLine(geo.get(pre[0])); bad ? say(id === 'mLen' ? '같은 길이 표시는 두 끝이 정해진 선분에 붙여요.' : '평행 표시는 선에 붙여요.') : go(pre);
+  tie(id === 'mLen' ? 'len' : 'par', pre);
 };
 const onMark = (id, p) => {
   if (T.id === 'mTxt') return openNote(id ? { ref: id, p } : { p });
@@ -994,15 +978,13 @@ const onMark = (id, p) => {
     T.tg.push(id); if (T.tg.length < (g.t === 'P' ? 3 : 2)) return all(); if (!angles(T.tg)) { T.tg.pop(); panel(); draw(); } return;
   }
   if (T.id === 'mLen' ? !spanSeg(id) : !G.isLine(g)) return say(T.id === 'mLen' ? '두 끝이 정해진 선분을 골라 주세요.' : '선을 골라 주세요.');
-  T.tg.push(id); if (T.tg.length < 2) return all(); if (!tie(T.id === 'mLen' ? 'len' : 'par', T.tg)) { if (T) { T.tg = T.tg.slice(0, 1); panel(); hist(); draw(); } }
+  tie(T.id === 'mLen' ? 'len' : 'par', [id]);
 };
-/* 개수 1→2→3. 다른 무리가 쓰는 개수는 정말 같을 때만 쓴다 */
+/* 개수는 표시마다 따로 고른다. 직각만 예외 */
+const setMark = (id, n) => { const a = annOf(id); if (a.n === n) return; snap(); a.n = n; all(); blink([id]); draw(); say(`${SIGN[a.kind]} ${n}개로 바꿨어요.`); };
 const cycleMark = id => {
   const a = annOf(id); if (a.kind === 'txt') return say('글자는 개수가 없어요. 누르면 고칠 수 있어요.'); if (a.right) return say('직각 표시는 개수가 없어요.');
-  if (!markTrue(a) || a.solo) { const n = freeN(a.kind); if (!n) return say('무리가 6개라서 더 나눌 수 없어요.'); snap(); a.n = n; delete a.solo; all(); blink([id]); draw(); return say(`무리에서 빼고 ${SIGN[a.kind]} ${n}개로 바꿨어요.`); }
-  const v = valOf(a), gr = mates(a.kind, a.n).filter(markTrue), at = a.n > 3 ? 0 : a.n;
-  for (let i = 0; i < 3; i++) { const n = (at + i) % 3 + 1; if (n === a.n) continue; const w = mates(a.kind, n).length ? groupVal(a.kind, n) : v; if (w == null || !alike(a.kind, w, v)) continue; snap(); gr.forEach(x => { x.n = n; }); all(); blink(gr.map(x => x.id)); draw(); return say(`${SIGN[a.kind]} ${n}개로 바꿨어요.`); }
-  say(`다른 개수는 ${a.kind === 'par' ? '평행하지 않은' : '크기가 다른'} 표시가 쓰고 있어서 바꿀 수 없어요.`);
+  setMark(id, a.n < 3 ? a.n + 1 : 1);
 };
 /* 글자를 쓰는 작은 창 */
 const LETTER = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', theta: 'θ', phi: 'φ', pi: 'π', omega: 'ω', deg: '°', angle: '∠', triangle: '△', perp: '⊥', parallel: '∥', cong: '≅', sim: '∽', sqrt: '√' };
@@ -1308,7 +1290,7 @@ aside.addEventListener('click', e => {
   if (b.id === 'ghostEnd') { ghost = false; return all(); } if (b.id === 'anaMulti') { multi = !multi; return panel(); }
   if (b.id === 'copy') { const t = Ana.text(an), ok = () => say('결과를 복사했어요.'), no = () => say('이 브라우저에서는 복사할 수 없어요.'); return navigator.clipboard ? navigator.clipboard.writeText(t).then(ok, no) : no(); }
   if (d.mk) { leave('sel'); mk = +d.mk; return all(); } if (d.mopt) return addAngle(T.opts[+d.mopt]);
-  if (b.id === 'mkDel') return dropMark(mk); if (b.id === 'mkN') return cycleMark(mk); if (b.id === 'mkEdit') return openNote({ edit: mk });
+  if (b.id === 'mkDel') return dropMark(mk); if (b.dataset.mkn) return setMark(mk, +b.dataset.mkn); if (b.id === 'mkEdit') return openNote({ edit: mk });
   if (b.id === 'run') return runNums(); if (b.id === 'other') return other(); if (b.id === 'quit') return leave('sel'); if (b.id === 'stretch') return stretch(sel);
   if (b.id === 'type') return setTyped('');
   if (d.ty) { const i = +d.ty; if (i !== tyAt) step(i - tyAt); return; }
@@ -1379,7 +1361,7 @@ const load = s => {
   doc = s.doc; anns = cleanMarks(s.anns, new Set(doc.map(o => o.id))); mk = null; nextId = Math.max(s.nextId || 1, ...doc.map(o => o.id + 1), ...anns.map(a => a.id + 1));
   /* 색 칸에서 고른 기본 검정은 바탕을 따라 바뀌는 기본색으로 */
   doc.forEach(o => { if (o.st && String(o.st.c).toLowerCase() === '#14110f') { delete o.st.c; if (!Object.keys(o.st).length) delete o.st; } });
-  if (!(s.ver >= 3)) doc.forEach(o => { if (G.byId[o.op]) o.lg = 1; });
+  doc.forEach(o => { if (G.byId[o.op] && !(s.ver >= (o.op === '점점-6' ? 6 : 3))) o.lg = 1; });
   /* 예전 그림의 직선과 원은 그때 모습대로 */
   if (!s.ver) { calc(); doc.forEach(o => { const g = raw.get(o.id); if (g && g.t !== 'P' && !['점점-1', '점점점-2', '점점점-5', '선선선-3'].includes(o.op)) { const src = o.op === '1-12' || o.op === '점선-6' || o.op === '점점선-3' || o.op === '선선-4' ? null : 1; if (src || g.t !== 'S') o.full = true; } }); }
 };
@@ -1467,7 +1449,7 @@ const openText = text => {
   const f = other ? foreign(d) : { doc: clean(d.doc), anns: d.anns }, was = pack(true); if (!f.doc) return say('열 수 없어요. 파일의 내용이 끊겼거나 맞지 않아요.');
   try { load({ doc: f.doc, anns: f.anns, nextId: Number.isInteger(d.nextId) ? d.nextId : 1, ver: other ? VER : d.ver }); calc(); [...geo.values()].forEach(g => big(g, '')); if (doc.length && !geo.size) throw 0; if (other) sortMarks(); }
   catch { unpack(JSON.parse(was)); all(); return say('열 수 없어요. 파일의 내용이 끊겼거나 맞지 않아요.'); }
-  undo.push(was); redo = []; back = null; leave('sel'); fit(); const dim = anns.filter(a => !markTrue(a)).length; say(other ? `그림만 가져왔어요. 만든 관계는 이 파일에 없어요.${f.lost ? ` 이 작도기에 없는 것 ${f.lost}개는 뺐어요.` : ''}${anns.length ? ` 표시 ${anns.length}개도 가져왔어요.${dim ? ` 그중 ${dim}개는 사실과 달라서 흐려요.` : ''}` : ''}` : `열었어요: ${doc.length}개. ‘취소’로 이전 그림으로 돌아갈 수 있어요.`);
+  undo.push(was); redo = []; back = null; leave('sel'); fit(); say(other ? `그림만 가져왔어요. 만든 관계는 이 파일에 없어요.${f.lost ? ` 이 작도기에 없는 것 ${f.lost}개는 뺐어요.` : ''}${anns.length ? ` 표시 ${anns.length}개도 가져왔어요.` : ''}` : `열었어요: ${doc.length}개. ‘취소’로 이전 그림으로 돌아갈 수 있어요.`);
 };
 $('open').onclick = () => $('file').click();
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) openText(await f.text()); };
