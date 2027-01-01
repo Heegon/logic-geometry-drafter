@@ -208,6 +208,18 @@ ok(Object.values(kinds).every(n => n > 50), '선분·선·호·원이 모두 나
   /* 모든 조합: 이상한 글자가 없고, 3개면 셋 모두가 쓰인다 */
   for (const k of ['P', 'L', 'S', 'C', 'PP', 'PL', 'PS', 'PC', 'LL', 'SL', 'SS', 'LC', 'SC', 'CC', 'PPP', 'PPS', 'PPC', 'PSS', 'PLC', 'PCC', 'SSS', 'LLC', 'SCC', 'CCC']) for (let t = 0; t < 40; t++) { const os = name([...k].map((x, i) => { const g = mk[x](); return x === 'C' && (t + i) % 2 ? { ...g, arc: [u(0, 6), u(.2, 6)] } : g; })), r = A.analyze(os), x = A.text(r) + JSON.stringify(r.marks); ok(!/NaN|undefined|Infinity|null/.test(x) && r.groups.length >= (k.length === 3 && !/^(PPP|SSS)$/.test(k) ? 3 : 1), `해석 ${k} ${x.slice(0, 200)}`); }
 }
+/* 대칭으로 작도하는 길: 그대로 따라 하면 그 선 위가 중심인 후보와 같다 */
+{
+  const N = (g, id, name) => ({ ...g, id, name }), ev = (id, os) => G.evaluate(G.byId[id], G.canon(os), {}).slots.filter(Boolean), same = (A, B) => A.length === B.length && A.every(x => B.some(y => hypot(x.x - y.x, x.y - y.y) + Math.abs(x.r - y.r) < 1e-4)), ln = (q, t) => G.L(q.x, q.y, cos(t), sin(t));
+  const on = (A, a, b) => A.filter(c => hypot(c.x - G.foot(c, a).x, c.y - G.foot(c, a).y) < 1e-6 && (b.t === 'C' || Math.abs(G.dist(c, G.foot(c, b)) - c.r) < 1e-6));
+  for (let t = 0; t < 300; t++) {
+    const a = N(ln(G.P(u(-4, 4), u(-4, 4)), t * .1), 2, 'a'), b = N(ln(G.P(u(-4, 4), u(-4, 4)), t * .1 + .5 + (t % 5) * .4), 3, 'b'), c = N(G.C(G.P(u(-4, 4), u(-4, 4)), u(.5, 2)), 3, '원1'), P = N(t % 3 ? G.P(u(-4, 4), u(-4, 4)) : G.at1(a, u(-4, 4)), 1, 'A'), on0 = !(t % 3), m = (g, id) => N(G.xform(g, [a], { k: 'm' }), id, 'z');
+    for (const [id, q, way] of [['점선선-2', b, on0 ? ['점선선-1', [P, b, m(b, 4)]] : ['점점선-1', [P, m(P, 4), b]]], ['점선원-2', c, on0 ? ['점선원-1', [P, N(ln(P, t * .1 + PI / 2), 4, 'z'), c]] : ['점점원-1', [P, m(P, 4), c]]]]) {
+      const A = on(ev(id, [P, a, q]), a, q), w = G.ways(id, [P, a, q]); ok(same(A, ev(...way)), `${id} 길을 따라 하면 같은 원 ${t}`); ok(!A.length || (w && w.list.some(x => x[0].includes('직선 a'))), '그 길을 알려 줌');
+    }
+  }
+  const a = N(G.L(0, 0, 1, 0), 2, 'a'), v = N(G.L(3, 0, 0, 1), 3, 'b'), r = G.ways('점선선-2', [N(G.P(-1, 0), 1, 'A'), a, v]); ok(r.list.length === 1 && r.list[0][1].includes('지름') && !r.title.includes('대칭'), '수직이면 지름'); ok(G.ways('점선선-1', [N(G.P(-1, 1), 1, 'A'), a, v]) === null, '다른 항목에는 없음');
+}
 /* 끌 때 자리 번호가 이어지는지: 아주 조금 움직이면 결과도 조금만 움직여야 한다 */
 let jump = 0, tot = 0;
 for (const o of G.ops.filter(o => o.kinds.length > 1)) for (let t = 0; t < 60; t++) {
